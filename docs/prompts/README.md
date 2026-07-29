@@ -18,7 +18,7 @@ back into `docs/ROADMAP.md` (see §4.1's `[DIVERGENCE]` markers), never patched 
 | `S3A_LINEUP_VALIDATION_IMPLEMENTATION_PROMPT.md` | S3.a — historical lineup-model validation and behavior-preserving season-as-of projection seam |
 | `S3B1_DEFENDER_ASSIGNMENT_IMPLEMENTATION_PROMPT.md` | S3.b1 — opponent-position defender assignment fidelity |
 | `S3B2_DEFENDER_INFLUENCE_IMPLEMENTATION_PROMPT.md` | S3.b2 — zone-specific perimeter/interior defender influence |
-| `S3C1_AND_ONE_CONDITIONING_IMPLEMENTATION_PROMPT.md` | S3.c1 — made/missed shooting-foul conditioning with FTA-neutral expectation |
+| `S3C1_AND_ONE_CONDITIONING_IMPLEMENTATION_PROMPT.md` | S3.c1 — shooting-foul conditioning feasibility and identification gate (read-only; replaced the earlier FTA-neutral implementation contract, which assumed six-zone foul data the normalized PBP does not carry) |
 | `S3_CHECKPOINT_A_REVIEW_PROMPT.md` | S3 Checkpoint A — read-only authorization/defer/retire review for the provisional next tranche |
 
 The S3 prompts are deliberately sequential. S3.a lands first; S3.b1, S3.b2, and
