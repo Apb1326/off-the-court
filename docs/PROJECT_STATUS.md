@@ -235,6 +235,55 @@ Calibrate remains an informational drift comparison and exited zero. Its silent 
 
 No prompt gate remained. Partial S3.b2 is accepted; **S3.c1** is the next sequential simulation unit.
 
+### S3.c1 shooting-foul feasibility gate — deferred disposition (2026-08-04)
+
+The read-only gate ran and returned evidence, not an implementation. No engine file,
+constant, target, tolerance, or tier changed; profile and calibrate stdout reproduced the
+accepted S3.b2 hashes byte-exactly. Generated record:
+`docs/S3C1_SHOOTING_FOUL_FEASIBILITY.md` (deterministic, `--check` byte-identical across
+two independent runs including the engine measurement).
+
+**Identification succeeded, at grouped granularity only.** Over the declared
+`2023-24`–`2025-26` window the strict classifier cleared every predeclared gate:
+trip-mapping coverage `99.95%` pooled and `99.938%` in the worst season against the
+`98.5%` gate, all twelve aggregate checks PASS (FGM ≤`0.048%`, FTA ≤`0.043%`, made-shot
+join `100.000%` in all three seasons), and only 36 unmapped trips pooled — an
+identification envelope of `0.0556..0.0557`. Grouped 2PT/3PT conditional rates are
+identified via trip size. Six-zone rates are not: **0 of 73,842** shooting-foul rows
+carry usable location in any season, and the raw harvest cache carries none either, so
+the loss is upstream of `normalize.py` and no re-harvest recovers it.
+
+Strict pooled and-one is `0.0556` (17,218 / 309,532 made FG) against the loose proxy's
+`0.0558`. The largest single-season loose−strict gap is `0.0003`, inside the predeclared
+`0.001` threshold, so the loose proxy is **not** demoted and
+`INFO_PBP.andOneRate = 0.0561` stands unchanged. Predeclared informational band:
+`0.0556 ± 0.0050` (floor governs; largest single-season deviation `0.0020`).
+
+**Feasibility failed on a structural conflict, not on identification.** The engine's
+and-one rate is `0.1368` against the strict reference. Reaching the band means cutting
+and-ones `5.73 → 2.33` per team-game; replacing the lost FTA requires more fouled misses,
+and a fouled miss is not a field-goal attempt, so FTA and FGA move against each other by
+construction. The frontier sweep found **no admissible point**: the FTA-in-band region
+(`P(foul|miss)` scale `1.35`–`1.65`) and the FGA-in-band region (`1.00`–`1.05`) are
+disjoint. Across every point holding FTA in band the best achievable FGA is `87.19`
+against a floor of `88.08` — a shortfall of `0.89`. The equal-direct-FTA scenario also
+puts FG% `0.4829`, DREB `31.66`, REB `42.65` and pace `99.63` outside their bands.
+
+The binding constraint is headroom, not mechanism: FGA sits at `88.37` with only `0.29`
+above its floor before the trade-off starts. **Disposition: defer.** Reopening requires a
+separate written decision that supplies shot-volume headroom; the and-one gap alone is
+not authorization.
+
+| S3.c1 gate check | Result |
+|---|---|
+| `npm run typecheck` | PASS |
+| `npm run validate-nba-data` | PASS — 211 passed, 0 failed, 80 skipped |
+| `node --import tsx scripts/derive-league-targets.ts --check` | PASS — byte-identical |
+| `node --import tsx scripts/derive-s3c1-shooting-fouls.ts` then `--check` | PASS — report byte-identical on re-run |
+| FT-channel partition cross-check | exact — 0 residual on events, FTA, and box FTA; 0 ambiguous events |
+| profile stdout | unchanged SHA-256 `4d57f971ce39a8c6ef944828c710f31608223bfcb1f6319c6d0daee974a6c368`; PASS 32/32 |
+| calibrate stdout | unchanged SHA-256 `e19d83d8c1dc9c708f66b195fb76a453872ff99953a1aca56c139f047ced8087`; exit 0 |
+
 ## Earlier S2d verification evidence
 
 The S2d correction landed as `071fd5a` and was merged to main at `349575c`. It adds
@@ -336,7 +385,7 @@ source and the runs above.
 
 | Track | Verified state | Next unit |
 |---|---|---|
-| **S — Simulation & data** | S1 accepted. S2a–S2c2 done, and **S2d landed (2026-07-14)**: the NBA-derived pool/selector/diets are the sole production path (legacy BDL ingest, seed-test, candidate seams, and the shaded/`_REAL` dual table all retired); baselines re-derived (`calibrate-spacing` now also derives versatility); the coupled retune re-passed the profile **32/32** on the activated pool; the promotion manifest + activation-context gate anchor every gated run; the predeclared 6.00 pp selector band held on all three seeds (4.28–4.55 pp — the earlier seed-7 failure was resolved by the selector/pass-rate retune, no band change); the spacing baseline is derived with the shared production finisher-selection weight (`primaryPlayerWeight`), and the builder harness asserts spreads against the frozen `S2B_TARGET_SDS` contract, never the mutable live pool. **S3.a was accepted 2026-07-15**, **S3.b1 was accepted 2026-07-18**, and **partial S3.b2 was accepted 2026-07-21** with generated rim/short/shared-3PT weights, the perimeter-only long-midrange legacy fallback, and activated-pool profile PASS 32/32. | **S3.c1 — read-only shooting-foul conditioning feasibility and identification gate** (`docs/prompts/S3C1_AND_ONE_CONDITIONING_IMPLEMENTATION_PROMPT.md`). No engine implementation is authorized until that gate reports a viable, evidenced parameterization. Checkpoint A follows once S3.c1 is resolved either way. |
+| **S — Simulation & data** | S1 accepted. S2a–S2c2 done, and **S2d landed (2026-07-14)**: the NBA-derived pool/selector/diets are the sole production path (legacy BDL ingest, seed-test, candidate seams, and the shaded/`_REAL` dual table all retired); baselines re-derived (`calibrate-spacing` now also derives versatility); the coupled retune re-passed the profile **32/32** on the activated pool; the promotion manifest + activation-context gate anchor every gated run; the predeclared 6.00 pp selector band held on all three seeds (4.28–4.55 pp — the earlier seed-7 failure was resolved by the selector/pass-rate retune, no band change); the spacing baseline is derived with the shared production finisher-selection weight (`primaryPlayerWeight`), and the builder harness asserts spreads against the frozen `S2B_TARGET_SDS` contract, never the mutable live pool. **S3.a was accepted 2026-07-15**, **S3.b1 was accepted 2026-07-18**, and **partial S3.b2 was accepted 2026-07-21** with generated rim/short/shared-3PT weights, the perimeter-only long-midrange legacy fallback, and activated-pool profile PASS 32/32. **S3.c1 ran as a read-only feasibility gate and resolved to a deferred disposition 2026-08-04**: grouped 2PT/3PT conditioning is identified but no realized-rate region satisfies the FTA and FGA bands simultaneously. | **S3 Checkpoint A** (`docs/prompts/S3_CHECKPOINT_A_REVIEW_PROMPT.md`) — the first tranche is closed and the checkpoint is now due. |
 | **F — Franchise** | F1 done; **F2 accepted and merged** (`33e4926` via `c8e4b46`; schema v8, ledger-derived deterministic playoffs/champion, migration/save/playoff harnesses green). | **F3 — multi-season seam**; F4 → F5 follow in order. |
 | **T — Transactions** | Phases 1–5b implemented; Phase 5b harness green today. `evaluateTradeForCpu` remains the documented accept-all stub. | **T-5c** is the next transaction unit but is **hard-gated on S2d + F2 + F3 + F4c + F5** — not startable yet. |
 | **U — Presentation** | App shell plus the F2 bracket/champion view: menu, league, roster, season standings/leaders/playoffs, player detail, single-game sim; API routes for players/teams/season/sim/saves. No transaction UI or offseason flow. | U1 is pinned to T-7. Read-only UI items (box-score viewer, leaders) may slot anytime per ROADMAP §7. |
@@ -356,12 +405,14 @@ source and the runs above.
   implementation, authorize a data-contract phase, or defer/retire. It makes no engine change,
   so both hashes above must reproduce byte-exactly. A failed feasibility gate is a valid
   completed outcome.
-- **S3 first-tranche sequencing is locked:** S3.a (done) → S3.b1 (done) → partial S3.b2 (done) →
-  S3.c1 feasibility gate → read-only Checkpoint A. Checkpoint A follows once S3.c1 is resolved
-  **either way** — an accepted implementation, or a formally recorded defer/retire disposition
-  backed by the feasibility evidence. Later S3.c2/c3/d/e/f implementation prompts are
-  intentionally deferred until that checkpoint authorizes at most one next mechanic. S3.g
-  remains dormant.
+- **S3 first-tranche sequencing is complete:** S3.a (done) → S3.b1 (done) → partial S3.b2 (done) →
+  S3.c1 feasibility gate (**resolved 2026-08-04, deferred with evidence**) → read-only
+  Checkpoint A, which is **now due**. Later S3.c2/c3/d/e/f implementation prompts remain
+  deferred until that checkpoint authorizes at most one next mechanic. S3.g remains dormant.
+- **The S3.c1 FGA-headroom finding is a standing constraint on the remaining menu.** FGA sits
+  `0.29` above its floor, so any mechanic that converts field-goal attempts into non-attempt
+  outcomes inherits the conflict that deferred S3.c1. Checkpoint A should weigh this when
+  ranking S3.c2/c3/d/e/f rather than rediscovering it per unit.
 - **T-5c and everything after it** (trade AI, ecosystem, RFA, draft) is blocked on the
   remaining pre-baseline chain F3 → F4c → F5 (S2d and F2 are done).
 - Do **not** reintroduce a runtime selector/table/pool mode — the production interface
