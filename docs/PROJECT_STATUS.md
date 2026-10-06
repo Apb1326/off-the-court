@@ -47,7 +47,7 @@ SHA-256 `715ba6504be40472df855565061703710a4186a656a81354fdb02c06397d5800`.
 
 `scripts/validate-lineups.ts` now provides the deterministic season-as-of projection
 seam and writes the generated oracle
-[`docs/S3_LINEUP_VALIDATION.md`](/Users/atticusboyle/Desktop/Claude%20Code/OffTheCourt/docs/S3_LINEUP_VALIDATION.md).
+[`docs/S3_LINEUP_VALIDATION.md`](S3_LINEUP_VALIDATION.md).
 The seam re-keys the existing derivation recency/full-window policy to each target
 season, uses empty absent contracts only for historical projections, and rescues
 pre-2023-24 shot mix from that season's `shot_zones`. The production 2025-26 default
@@ -283,6 +283,27 @@ not authorization.
 | FT-channel partition cross-check | exact — 0 residual on events, FTA, and box FTA; 0 ambiguous events |
 | profile stdout | unchanged SHA-256 `4d57f971ce39a8c6ef944828c710f31608223bfcb1f6319c6d0daee974a6c368`; PASS 32/32 |
 | calibrate stdout | unchanged SHA-256 `e19d83d8c1dc9c708f66b195fb76a453872ff99953a1aca56c139f047ced8087`; exit 0 |
+
+### Partial re-verification in a data-less environment (2026-10-06)
+
+A review session on a fresh clone **without** the gitignored `data/` artifacts (and on node
+v22, not the documented nvm v24) re-ran what that environment can prove. This is a partial
+check, not a baseline re-acceptance: the gated runs below still require the working machine.
+
+| Command | Result |
+|---|---|
+| `npm ci` → `npm run typecheck` | PASS (clean) |
+| `node --import tsx scripts/test-spacing-ab.ts` | PASS — TS% Δ 3.2 |
+| `node --import tsx scripts/test-defense-ab.ts` | PASS |
+| `node --import tsx scripts/test-s3b1-defender-assignment.ts` | PASS — hunt gap 0.0402, reachability floor held |
+| `node --import tsx scripts/test-s3b2-defender-influence.ts` | PASS — fixed RNG traces reproduced |
+| profile, calibrate, every `--check`, every save/season/transaction harness | **not run** — each opens `data/teams.json` or `data/nba/normalized/`, absent on that clone; the failures were `ENOENT`, not assertions |
+
+The accepted S3.b2 hashes above remain the baseline of record until the full suite is
+re-run on the working machine. This pass also fixed two documentation drifts: the
+Checkpoint A prompt's reference to a never-shipped `test-s3c1-and-ones.ts` (recorded as a
+`[DIVERGENCE]` in ROADMAP §4.3; the substitute is `derive-s3c1-shooting-fouls.ts --check`)
+and an absolute machine-local link in this file's S3.a section.
 
 ## Earlier S2d verification evidence
 
