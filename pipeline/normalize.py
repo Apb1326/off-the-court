@@ -160,6 +160,11 @@ def to_int(value):
         return None
 
 
+# Harvested for the S4 touch engine but not yet in any normalized contract, so
+# they must not move the contracts' provenance timestamp.
+UNNORMALIZED_GROUPS = {"pt_shots", "pt_passes"}
+
+
 def raw_cache_metadata():
     """Return deterministic provenance without loading large response bodies."""
     fetched_at = []
@@ -167,7 +172,7 @@ def raw_cache_metadata():
     fetched_pattern = re.compile(rb'"fetched_at"\s*:\s*"([^"]+)"')
     version_pattern = re.compile(rb'"nba_api_version"\s*:\s*"([^"]+)"')
     for path in sorted(RAW_DIR.rglob("*.json")):
-        if path.name == "_failures.json":
+        if path.name == "_failures.json" or path.parent.name in UNNORMALIZED_GROUPS:
             continue
         with open(path, "rb") as f:
             header = f.read(4096)

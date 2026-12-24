@@ -83,6 +83,44 @@ seasons ≈ 3,700). At ~1.1s/request that's **6,500+ requests ≈ 2–3 hours**,
 dominated by pbp + shot_charts. It is safe to kill and resume at any point;
 you can also harvest in slices with `--limit`.
 
+### S4 touch data (separate manifest)
+
+```sh
+pipeline/.venv/bin/python pipeline/harvest.py --manifest pipeline/manifests/touch.json
+```
+
+About 2,000 requests for 2023-24 to 2025-26, resumable like the full harvest.
+It needs `box_advanced` cached first, because `pt_passes` reads its player list
+from there. Neither group is normalized yet, so `normalize.py` ignores both.
+
+- `pt_shots` (90 calls per season): every player's shots by closest-defender
+  distance, touch time, dribbles, shot clock and shot type, plus defender
+  distance crossed with each of the others.
+- `pt_passes` (one call per player per season): passes, assists and resulting
+  shots for each pair of teammates, in both directions.
+
+### 2015-16 event data (not from stats.nba.com)
+
+```sh
+pipeline/.venv/bin/python pipeline/fetch_event_data.py
+```
+
+Downloads two checksum-pinned packages (about 535 MB) into the gitignored
+`data/external/`. They hold passes, touches, screens, matchups, switches and
+help for 631 games from 2015-16. The underlying data is the NBA's and the
+authors share it for research, so never commit the tables.
+
+Checked 2026-12-24 against our 2015-16 tracking files:
+
+- Player passes per game correlate at 0.97 with official counts, about 8% low.
+  Touches correlate at 0.96, about 12% high.
+- On assisted baskets, the last detected passer is the credited assister 86% of
+  the time.
+- Help events are weak. The authors confirmed 12 of 48 on video. Use them for
+  patterns, never as rates.
+- It is 2015-16 basketball. Take order and timing from it, and levels from the
+  current seasons.
+
 ### Rate limiting
 
 0.9s between requests + 0–0.4s jitter (configurable per manifest via
@@ -95,7 +133,7 @@ Every endpoint class and parameter was verified against the installed
 nba_api 1.11.4 (`pipeline/lib/endpoints.py`). Groups: `static`,
 `player_index`, `box_advanced`, `shot_locations`, `game_logs`, `shot_charts`,
 `synergy`, `tracking`, `pt_defend`, `hustle`, `lineups`, `matchups`, `pbp`,
-`combine`. Season ranges differ per group because data availability differs —
+`combine`, plus `pt_shots` and `pt_passes` in `manifests/touch.json`. Season ranges differ per group because data availability differs —
 see `manifests/default.json`.
 
 Two deviations from the original coverage table, discovered against the live
