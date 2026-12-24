@@ -19,12 +19,15 @@ back into `docs/ROADMAP.md` (see §4.1's `[DIVERGENCE]` markers), never patched 
 | `S3B1_DEFENDER_ASSIGNMENT_IMPLEMENTATION_PROMPT.md` | S3.b1 — opponent-position defender assignment fidelity |
 | `S3B2_DEFENDER_INFLUENCE_IMPLEMENTATION_PROMPT.md` | S3.b2 — zone-specific perimeter/interior defender influence |
 | `S3C1_AND_ONE_CONDITIONING_IMPLEMENTATION_PROMPT.md` | S3.c1 — shooting-foul conditioning feasibility and identification gate (read-only; replaced the earlier FTA-neutral implementation contract, which assumed six-zone foul data the normalized PBP does not carry) |
-| `S3_CHECKPOINT_A_REVIEW_PROMPT.md` | S3 Checkpoint A — read-only authorization/defer/retire review for the provisional next tranche |
+| `S3_CHECKPOINT_A_REVIEW_PROMPT.md` | S3 Checkpoint A — read-only authorization/defer/retire review for the provisional next tranche (run 2026-12-24; outcome in ROADMAP §4.3) |
+| `S4_0_ROADMAP_RESET_PROMPT.md` | S4.0 — record Checkpoint A and adopt the touch-by-touch engine plan (docs only) |
 
 The S3 prompts are deliberately sequential. S3.a lands first; S3.b1, S3.b2, and
 S3.c1 form the pre-approved first mechanics tranche; then Checkpoint A authorizes at
 most one of S3.c2/S3.c3/S3.d/S3.e/S3.f. No later implementation prompt is archived
 before that evidence review. S3.g remains dormant under the S2c2 assist decision.
+Checkpoint A closed Stage 3 on 2026-12-24. The S4 prompts that follow are also strictly
+sequential, one per phase in `docs/TOUCH_ENGINE_PLAN.md`.
 
 **Known archive gap (recorded 2026-07-11):** the prompts for **S2a, S2b/S2b-R, S2c1,
 and S2c1-R** (landed 2026-07-07 → 2026-07-10) were never committed here — a lapse, not a

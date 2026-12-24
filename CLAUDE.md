@@ -21,7 +21,8 @@
 
 **Docs map (authority levels):**
 - *Canonical, hand-maintained:* `AGENTS.md` (rules) · `docs/ROADMAP.md` (global sequencing
-  + phase specs) · `docs/TRANSACTIONS_ROADMAP.md` (transaction phase contracts) ·
+  + phase specs) · `docs/TOUCH_ENGINE_PLAN.md` (S4 touch-by-touch engine contract — the
+  active track) · `docs/TRANSACTIONS_ROADMAP.md` (transaction phase contracts) ·
   `docs/PROJECT_STATUS.md` (verified snapshot + baselines) · `README.md` ·
   `docs/S2C2_ASSIST_DECISION.md` (S2c2 decision record).
 - *Generated — regenerate, never hand-edit:* `docs/LEAGUE_TARGETS.md`
