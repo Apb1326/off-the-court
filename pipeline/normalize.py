@@ -160,11 +160,6 @@ def to_int(value):
         return None
 
 
-# Harvested for the S4 touch engine but not yet in any normalized contract, so
-# they must not move the contracts' provenance timestamp.
-UNNORMALIZED_GROUPS = {"pt_shots", "pt_passes"}
-
-
 def raw_cache_metadata():
     """Return deterministic provenance without loading large response bodies."""
     fetched_at = []
@@ -172,7 +167,7 @@ def raw_cache_metadata():
     fetched_pattern = re.compile(rb'"fetched_at"\s*:\s*"([^"]+)"')
     version_pattern = re.compile(rb'"nba_api_version"\s*:\s*"([^"]+)"')
     for path in sorted(RAW_DIR.rglob("*.json")):
-        if path.name == "_failures.json" or path.parent.name in UNNORMALIZED_GROUPS:
+        if path.name == "_failures.json":
             continue
         with open(path, "rb") as f:
             header = f.read(4096)
@@ -196,6 +191,7 @@ EXPECTED_GROUP_FILE_COUNTS = {
     "lineups": 2,
     "matchups": 1,
     "combine": 1,
+    "pt_shots": 90,
 }
 
 
@@ -273,6 +269,23 @@ def raw_completeness_issues(seasons: list) -> list:
                 if cached_ids != player_ids:
                     issues.append(
                         f"{season}/shot_charts: {len(cached_ids)}/{len(player_ids)} "
+                        "player files present"
+                    )
+
+        pass_files = season_raw_files(season, "pt_passes")
+        pass_expected = season in manifest_seasons(expected_groups.get("pt_passes", {}))
+        if pass_expected or pass_files:
+            if base_raw is None:
+                issues.append(f"{season}/pt_passes: missing Base/Totals player index")
+            else:
+                player_ids = {
+                    str(row["PLAYER_ID"])
+                    for row in rows_as_dicts(first_result_set(base_raw))
+                }
+                cached_ids = ids_from_filenames(pass_files, "PlayerID")
+                if cached_ids != player_ids:
+                    issues.append(
+                        f"{season}/pt_passes: {len(cached_ids)}/{len(player_ids)} "
                         "player files present"
                     )
 
@@ -537,6 +550,101 @@ DEFEND_CATEGORY_COLUMNS = {
 }
 
 
+DEFENDER_DISTANCE_KEYS = {
+    "0-2 Feet - Very Tight": "0-2ft",
+    "2-4 Feet - Tight": "2-4ft",
+    "4-6 Feet - Open": "4-6ft",
+    "6+ Feet - Wide Open": "6+ft",
+}
+# LeagueDashPlayerPtShot filter param -> (contract block, bucket labels).
+SHOT_CONTEXT_KEYS = {
+    "TouchTimeRange": ("touchTime", {
+        "Touch < 2 Seconds": "<2s", "Touch 2-6 Seconds": "2-6s",
+        "Touch 6+ Seconds": "6+s"}),
+    "DribbleRange": ("dribbles", {
+        "0 Dribbles": "0", "1 Dribble": "1", "2 Dribbles": "2",
+        "3-6 Dribbles": "3-6", "7+ Dribbles": "7+"}),
+    "ShotClockRange": ("shotClock", {
+        "24-22": "24-22", "22-18 Very Early": "22-18", "18-15 Early": "18-15",
+        "15-7 Average": "15-7", "7-4 Late": "7-4", "4-0 Very Late": "4-0"}),
+    "GeneralRange": ("shotType", {
+        "Catch and Shoot": "catchAndShoot", "Pullups": "pullUp",
+        "Less Than 10 ft": "lessThan10Ft"}),
+}
+SHOT_LINE_COLUMNS = {"fgm": "FGM", "fga": "FGA", "fg2m": "FG2M", "fg2a": "FG2A",
+                     "fg3m": "FG3M", "fg3a": "FG3A"}
+
+
+def build_shot_context(season: str):
+    """One row per player: the unfiltered shot line, one line per bucket, and
+    defender distance crossed with every other bucket. A bucket with no shots
+    is absent from the source, so it is absent here."""
+    files = season_raw_files(season, "pt_shots")
+    if not files:
+        return None
+    players = {}
+    for f in files:
+        raw = read_json(f)
+        params = raw["params"]
+        distance = DEFENDER_DISTANCE_KEYS[params["CloseDefDistRange"]] \
+            if "CloseDefDistRange" in params else None
+        contexts = [k for k in SHOT_CONTEXT_KEYS if k in params]
+        if len(contexts) > 1:
+            raise ValueError(f"{f}: more than one non-distance filter")
+        for r in rows_as_dicts(first_result_set(raw)):
+            pid = r["PLAYER_ID"]
+            entry = players.setdefault(pid, {
+                "personId": pid,
+                "name": r.get("PLAYER_NAME"),
+                "teamId": r.get("PLAYER_LAST_TEAM_ID"),
+                "total": None,
+                "defenderDistance": {},
+                "byDefenderDistance": {},
+                **{block: {} for block, _ in SHOT_CONTEXT_KEYS.values()},
+            })
+            line = {k: r[col] for k, col in SHOT_LINE_COLUMNS.items()}
+            if contexts:
+                block, labels = SHOT_CONTEXT_KEYS[contexts[0]]
+                bucket = labels[params[contexts[0]]]
+                target = entry if distance is None else \
+                    entry["byDefenderDistance"].setdefault(distance, {})
+                target.setdefault(block, {})[bucket] = line
+            elif distance is not None:
+                entry["defenderDistance"][distance] = line
+            else:
+                entry["total"] = line
+    missing = [pid for pid, entry in players.items() if entry["total"] is None]
+    if missing:
+        raise ValueError(f"{season}/pt_shots: no unfiltered row for {missing[:5]}")
+    return envelope(season, sorted(players.values(), key=lambda r: r["personId"]))
+
+
+def build_pass_pairs(season: str):
+    """One row per (team, passer, receiver), from the passes-made side.
+
+    The source splits a pair when a player's name spelling changes mid-season
+    (Monte/Monté Morris, 2025-26); the ids match, so those counts are summed.
+    """
+    files = season_raw_files(season, "pt_passes")
+    if not files:
+        return None
+    pairs = {}
+    counts = {"passes": "PASS", "assists": "AST", **SHOT_LINE_COLUMNS}
+    for f in files:
+        raw = read_json(f)
+        for r in rows_as_dicts(first_result_set(raw, "PassesMade")):
+            key = (r["TEAM_ID"], r["PLAYER_ID"], r["PASS_TEAMMATE_PLAYER_ID"])
+            row = pairs.setdefault(key, {
+                "teamId": key[0], "passerId": key[1], "receiverId": key[2],
+                "games": r["G"], **{k: 0 for k in counts},
+            })
+            for k, col in counts.items():
+                row[k] += to_int(r[col])
+    rows = list(pairs.values())
+    rows.sort(key=lambda r: (r["teamId"], r["passerId"], r["receiverId"]))
+    return envelope(season, rows)
+
+
 def build_defense(season: str):
     defend_files = season_raw_files(season, "pt_defend")
     matchup_raw = load_single(season, "matchups")
@@ -767,6 +875,8 @@ CONTRACT_BUILDERS = [
     ("shot_events", build_shot_events),
     ("playtypes", build_playtypes),
     ("tracking", build_tracking),
+    ("shot_context", build_shot_context),
+    ("pass_pairs", build_pass_pairs),
     ("defense", build_defense),
     ("hustle", build_hustle),
     ("lineups", build_lineups),
