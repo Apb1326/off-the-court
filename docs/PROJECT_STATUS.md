@@ -83,9 +83,8 @@ ENFORCED measures need touches, openness or steal causes the engine does not emi
 Today's engine averages 0.93 passes per shot possession, capped at two. The 2015-16
 half-court average is 2.09 detected, about 2.3 after correcting for missed passes.
 
-**New finding: usage hardly affects who shoots.** Across 217 players with 1,000 minutes in
-both, stored usage correlates 0.94 with real 2025-26 attempts per 36 but 0.15 with the
-engine's. The top usage fifth takes 13.8 attempts per 36 in the engine and 18.7 in
+**New finding: usage hardly affects who shoots.** The baseline script also groups the 217
+players with 1,000 minutes in both the engine and 2025-26 by stored usage (seed 2026). The top usage fifth takes 13.8 attempts per 36 in the engine and 18.7 in
 reality; the bottom fifth takes 12.4 and 9.0. The top scorer's share still lands on
 target, so that measure alone does not catch it. S4.6 owns usage.
 

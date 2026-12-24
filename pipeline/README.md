@@ -176,7 +176,7 @@ revisit the split (e.g. using `shot_events` distances) without re-harvesting.
 Every seasonal file has the envelope
 `{ "schema_version": 3, "season": "2024-25", "rows": [...] }`.
 Contracts: `players/`, `box_advanced/`, `shot_zones/`, `shot_events/`,
-`playtypes/`, `tracking/`, `defense/`, `hustle/`, `lineups/`, `games/`,
+`playtypes/`, `tracking/`, `shot_context/`, `pass_pairs/`, `defense/`, `hustle/`, `lineups/`, `games/`,
 `pbp/<season>/<gameId>.json`, `crosswalk.json`, `manifest.json`.
 TS mirrors live in `src/data/nba/types.ts`; loaders in `src/data/nba/load.ts`.
 

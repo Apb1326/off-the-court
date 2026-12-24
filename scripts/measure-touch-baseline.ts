@@ -15,6 +15,7 @@ import {
   Counts,
   formatValue,
   MEASURES,
+  MIN_SEASON_MINUTES,
   PlayerSeason,
   spreadCounts,
   TeamLine,
@@ -120,6 +121,23 @@ async function main(): Promise<void> {
   const passes = [...passCounts].reduce((s, [k, v]) => s + k * v, 0);
   console.log(`Passes per shot possession: mean ${(passes / shots).toFixed(3)}; ${[...passCounts].sort((a, b) => a[0] - b[0])
     .map(([k, v]) => `${k}: ${((100 * v) / shots).toFixed(1)}%`).join(', ')}\n`);
+
+  // Does stored usage decide who shoots? Same players, latest real season.
+  const latest = TOUCH_SEASONS[TOUCH_SEASONS.length - 1];
+  const realFga = new Map(loadBoxAdvanced(latest).rows
+    .filter((r) => (r.perGame.min ?? 0) * (r.perGame.gp ?? 0) >= MIN_SEASON_MINUTES)
+    .map((r) => [`nba_${r.personId}`, (36 * (r.perGame.fga ?? 0)) / r.perGame.min!]));
+  const byUsage = [...seasons.values()]
+    .filter((p) => p.minutes >= MIN_SEASON_MINUTES && realFga.has(p.id))
+    .sort((a, b) => a.usage - b.usage || (a.id < b.id ? -1 : 1));
+  console.log(`Attempts per 36 by stored usage, ${byUsage.length} players with ${MIN_SEASON_MINUTES} minutes in the engine and in ${latest}:`);
+  const FIFTHS = 5;
+  for (let k = 0; k < FIFTHS; k++) {
+    const group = byUsage.slice(Math.floor((k * byUsage.length) / FIFTHS), Math.floor(((k + 1) * byUsage.length) / FIFTHS));
+    const mean = (f: (p: PlayerSeason) => number) => group.reduce((s, p) => s + f(p), 0) / group.length;
+    console.log(`  fifth ${k + 1}  usage ${mean((p) => p.usage).toFixed(3)}  engine ${mean((p) => (36 * p.fga) / p.minutes).toFixed(1)}  real ${mean((p) => realFga.get(p.id)!).toFixed(1)}`);
+  }
+  console.log('');
 
   // The definition behind the figures first quoted in PROJECT_STATUS: players
   // with 500 simulated and 1000 real minutes, real totals over three seasons.
