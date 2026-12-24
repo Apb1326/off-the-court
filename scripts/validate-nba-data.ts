@@ -28,7 +28,7 @@ import {
   loadShotZones,
   loadTracking,
 } from '../src/data/nba/load';
-import { OtcZone, SeasonEnvelope, ShotLine } from '../src/data/nba/types';
+import { DefenderDistance, OtcZone, SeasonEnvelope, ShotLine } from '../src/data/nba/types';
 
 type Result = { file: string; status: 'PASS' | 'FAIL' | 'SKIPPED'; detail?: string };
 const results: Result[] = [];
@@ -282,6 +282,21 @@ function main(): number {
             }
             // Buckets are disjoint; they may cover less than the total, never more.
             if (fga > row.total.fga) fail(`${label}: ${family} FGA ${fga} > total ${row.total.fga}`);
+          }
+          for (const [type, line] of Object.entries(row.shotType)) {
+            assertShotLine(line, `${label} shotType ${type}`);
+            if (line.fga > row.total.fga) fail(`${label}: shotType ${type} exceeds the total`);
+          }
+          for (const [distance, crossed] of Object.entries(row.byDefenderDistance)) {
+            const single = row.defenderDistance[distance as DefenderDistance]?.fga ?? 0;
+            for (const [family, buckets] of Object.entries(crossed)) {
+              let fga = 0;
+              for (const [bucket, line] of Object.entries(buckets as Record<string, ShotLine>)) {
+                assertShotLine(line, `${label} ${distance} ${family} ${bucket}`);
+                fga += line.fga;
+              }
+              if (family !== 'shotType' && fga > single) fail(`${label}: ${distance} by ${family} FGA ${fga} > ${single}`);
+            }
           }
         }
       });

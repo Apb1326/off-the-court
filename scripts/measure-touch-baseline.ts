@@ -11,6 +11,7 @@ import { SeededRNG } from '../src/lib/rng';
 import type { Player } from '../src/models/player';
 import { loadBoxAdvanced } from '../src/data/nba/load';
 import {
+  addTeamGame,
   collectTouchTargets,
   Counts,
   formatValue,
@@ -81,12 +82,9 @@ async function main(): Promise<void> {
         p.stats.oreb += line.stats.offensiveRebounds;
         p.stats.dreb += line.stats.defensiveRebounds;
         p.stats.ast += line.stats.assists;
-        const key = `${side.teamId}|${line.playerId}`;
-        const t = teamLines.get(key) ?? { teamId: side.teamId, points: 0, steals: 0 };
-        t.points += line.stats.points;
-        t.steals += line.stats.steals;
-        teamLines.set(key, t);
       }
+      addTeamGame(teamLines, side.teamId, new Map(side.players.filter((l) => l.minutes > 0)
+        .map((l) => [l.playerId, { points: l.stats.points, steals: l.stats.steals }])));
     }
   }
   Object.assign(engine, spreadCounts([...seasons.values()], [...teamLines.values()]));
@@ -94,7 +92,7 @@ async function main(): Promise<void> {
   const targets = collectTouchTargets();
   console.log(`Touch baseline: ${engine.teamGames / 2} games, seed ${seed}, ${engine.eligible} players past the minutes filter\n`);
   // Measures whose engine counts exist today; everything else needs touches.
-  const emitted = (key: string) => /^(top|pos|team)\.|^usageCorrelation$|^andOneRate$/.test(key);
+  const emitted = (key: string) => /^(top|pos|team|usage)\.|^andOneRate$/.test(key);
   for (const tier of ['ENFORCED', 'VALIDATION', 'INFORMATIONAL'] as const) {
     console.log(tier);
     console.log('  ' + 'Measure'.padEnd(62) + 'Target'.padStart(9) + 'Tol'.padStart(8) + 'Engine'.padStart(13) + '  Within');
@@ -122,20 +120,27 @@ async function main(): Promise<void> {
   console.log(`Passes per shot possession: mean ${(passes / shots).toFixed(3)}; ${[...passCounts].sort((a, b) => a[0] - b[0])
     .map(([k, v]) => `${k}: ${((100 * v) / shots).toFixed(1)}%`).join(', ')}\n`);
 
-  // Does stored usage decide who shoots? Same players, latest real season.
-  const latest = TOUCH_SEASONS[TOUCH_SEASONS.length - 1];
-  const realFga = new Map(loadBoxAdvanced(latest).rows
+  // Do the right players lead? Correlation of per-36 rates with the latest
+  // real season, beside how well one real season predicts the next.
+  const rates = (season: string) => new Map(loadBoxAdvanced(season).rows
     .filter((r) => (r.perGame.min ?? 0) * (r.perGame.gp ?? 0) >= MIN_SEASON_MINUTES)
-    .map((r) => [`nba_${r.personId}`, (36 * (r.perGame.fga ?? 0)) / r.perGame.min!]));
-  const byUsage = [...seasons.values()]
-    .filter((p) => p.minutes >= MIN_SEASON_MINUTES && realFga.has(p.id))
-    .sort((a, b) => a.usage - b.usage || (a.id < b.id ? -1 : 1));
-  console.log(`Attempts per 36 by stored usage, ${byUsage.length} players with ${MIN_SEASON_MINUTES} minutes in the engine and in ${latest}:`);
-  const FIFTHS = 5;
-  for (let k = 0; k < FIFTHS; k++) {
-    const group = byUsage.slice(Math.floor((k * byUsage.length) / FIFTHS), Math.floor(((k + 1) * byUsage.length) / FIFTHS));
-    const mean = (f: (p: PlayerSeason) => number) => group.reduce((s, p) => s + f(p), 0) / group.length;
-    console.log(`  fifth ${k + 1}  usage ${mean((p) => p.usage).toFixed(3)}  engine ${mean((p) => (36 * p.fga) / p.minutes).toFixed(1)}  real ${mean((p) => realFga.get(p.id)!).toFixed(1)}`);
+    .map((r) => [`nba_${r.personId}`, r.perGame]));
+  const [previous, latest] = TOUCH_SEASONS.slice(-2).map(rates);
+  const correlate = (pairs: [number, number][]) => {
+    const mean = (i: 0 | 1) => pairs.reduce((s, p) => s + p[i], 0) / pairs.length;
+    const [mx, my] = [mean(0), mean(1)];
+    const sum = (f: (p: [number, number]) => number) => pairs.reduce((s, p) => s + f(p), 0);
+    return sum(([x, y]) => (x - mx) * (y - my)) /
+      Math.sqrt(sum(([x]) => (x - mx) ** 2) * sum(([, y]) => (y - my) ** 2));
+  };
+  const matched = [...seasons.values()].filter((p) => p.minutes >= MIN_SEASON_MINUTES && latest.has(p.id));
+  const repeat = [...latest.keys()].filter((id) => previous.has(id));
+  console.log(`Same players, per-36 correlation with ${TOUCH_SEASONS[TOUCH_SEASONS.length - 1]} (${matched.length} players), and real year to year (${repeat.length}):`);
+  for (const s of ['fga', ...STATS] as const) {
+    const real36 = (g: NonNullable<ReturnType<typeof latest.get>>) => (g[s] ?? 0) / g.min!;
+    const own = matched.map((p): [number, number] => [real36(latest.get(p.id)!), (s === 'fga' ? p.fga : p.stats[s]) / p.minutes]);
+    const yearly = repeat.map((id): [number, number] => [real36(previous.get(id)!), real36(latest.get(id)!)]);
+    console.log(`  ${s.padEnd(5)} engine ${correlate(own).toFixed(2)}  real ${correlate(yearly).toFixed(2)}`);
   }
   console.log('');
 
@@ -159,6 +164,11 @@ async function main(): Promise<void> {
     const sim = top(both.map((p) => (36 * p.stats[s]) / p.minutes));
     const nba = top(both.map((p) => (36 * real.get(p.id)!.stats[s]) / real.get(p.id)!.min));
     console.log(`  ${s.padEnd(5)} engine ${sim.toFixed(2)}  real ${nba.toFixed(2)}`);
+  }
+  for (const position of ['PG', 'C']) {
+    const group = both.filter((p) => p.position === position);
+    const sum = (f: (p: PlayerSeason) => number) => group.reduce((t, p) => t + f(p), 0);
+    console.log(`  dreb, all ${position}: engine ${((36 * sum((p) => p.stats.dreb)) / sum((p) => p.minutes)).toFixed(2)}  real ${((36 * sum((p) => real.get(p.id)!.stats.dreb)) / sum((p) => real.get(p.id)!.min)).toFixed(2)}`);
   }
 }
 

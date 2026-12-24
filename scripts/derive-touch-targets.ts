@@ -21,15 +21,18 @@ import {
   loadPbpGame,
   loadPlayers,
   loadShotContext,
+  loadShotEvents,
   loadTracking,
 } from '../src/data/nba/load';
 import { NBA_POSITION_FALLBACK, NBA_PRIMARY_POSITION_MAP } from '../src/data/nba/position-mapping';
+import { classifyShot } from '../src/data/nba/shot-classification';
 import type { ShotLine } from '../src/data/nba/types';
 
 export const TOUCH_SEASONS = ['2023-24', '2024-25', '2025-26'] as const;
 /** The one minutes filter, applied to a single season, real or simulated. */
 export const MIN_SEASON_MINUTES = 1000;
 export const TOP_N = 15;
+export const USAGE_FIFTHS = 5;
 const SPREAD_STATS = ['stl', 'blk', 'oreb', 'dreb', 'ast'] as const;
 type SpreadStat = (typeof SPREAD_STATS)[number];
 const POSITIONS = ['PG', 'SG', 'SF', 'PF', 'C'] as const;
@@ -69,6 +72,7 @@ export interface PlayerSeason {
   position: string;
   minutes: number;
   fga: number;
+  /** An input known apart from this season's attempts, never the season's own rate. */
   usage: number;
   stats: Record<SpreadStat, number>;
 }
@@ -78,6 +82,27 @@ export interface TeamLine {
   teamId: string;
   points: number;
   steals: number;
+  /** Team totals in the games this player appeared in, so absences do not count. */
+  teamPoints: number;
+  teamSteals: number;
+}
+
+/** Add one team-game: every player who appeared shares the same denominators. */
+export function addTeamGame(
+  lines: Map<string, TeamLine>, teamId: string, players: Map<string, { points: number; steals: number }>,
+): void {
+  const box = [...players.values()];
+  const points = box.reduce((s, p) => s + p.points, 0);
+  const steals = box.reduce((s, p) => s + p.steals, 0);
+  for (const [id, p] of players) {
+    const key = `${teamId}|${id}`;
+    const l = lines.get(key) ?? { teamId, points: 0, steals: 0, teamPoints: 0, teamSteals: 0 };
+    l.points += p.points;
+    l.steals += p.steals;
+    l.teamPoints += points;
+    l.teamSteals += steals;
+    lines.set(key, l);
+  }
 }
 
 export function spreadCounts(players: PlayerSeason[], teamLines: TeamLine[]): Counts {
@@ -107,14 +132,24 @@ export function spreadCounts(players: PlayerSeason[], teamLines: TeamLine[]): Co
     add(c, 'corr.yy', y * y);
     add(c, 'corr.xy', x * y);
   }
+  const byUsage = [...eligible].sort((a, b) => a.usage - b.usage);
+  const cut = (k: number) => Math.floor((k * byUsage.length) / USAGE_FIFTHS);
+  for (let k = 0; k < USAGE_FIFTHS; k++) {
+    for (const p of byUsage.slice(cut(k), cut(k + 1))) {
+      add(c, `usage.${k + 1}.fga`, p.fga);
+      add(c, `usage.${k + 1}.min`, p.minutes);
+    }
+  }
   const teams = new Map<string, TeamLine[]>();
   for (const line of teamLines) teams.set(line.teamId, [...(teams.get(line.teamId) ?? []), line]);
   for (const id of [...teams.keys()].sort()) {
     const lines = teams.get(id)!;
-    add(c, 'team.points', lines.reduce((s, l) => s + l.points, 0));
-    add(c, 'team.points.leader', Math.max(...lines.map((l) => l.points)));
-    add(c, 'team.steals', lines.reduce((s, l) => s + l.steals, 0));
-    add(c, 'team.steals.leader', Math.max(...lines.map((l) => l.steals)));
+    const scorer = lines.reduce((best, l) => (l.points > best.points ? l : best));
+    const thief = lines.reduce((best, l) => (l.steals > best.steals ? l : best));
+    add(c, 'team.points', scorer.teamPoints);
+    add(c, 'team.points.leader', scorer.points);
+    add(c, 'team.steals', thief.teamSteals);
+    add(c, 'team.steals.leader', thief.steals);
   }
   return c;
 }
@@ -163,7 +198,7 @@ const TIERS: Record<string, { tier: 'ENFORCED' | 'VALIDATION'; floor: number }> 
   'volume.frontCourtTouches': { tier: 'ENFORCED', floor: 8 },
   'volume.drives': { tier: 'ENFORCED', floor: 1.5 },
   'volume.catchShootFga': { tier: 'ENFORCED', floor: 1 },
-  'volume.pullUpFga': { tier: 'ENFORCED', floor: 1 },
+  'volume.pullUpFga': { tier: 'ENFORCED', floor: 1.5 },
   'volume.potentialAst': { tier: 'ENFORCED', floor: 1.5 },
   'steals.badPass': { tier: 'ENFORCED', floor: 0.4 },
   'steals.lostBall': { tier: 'ENFORCED', floor: 0.4 },
@@ -185,7 +220,8 @@ const TIERS: Record<string, { tier: 'ENFORCED' | 'VALIDATION'; floor: number }> 
   'top.ast': { tier: 'VALIDATION', floor: 0.4 },
   'pos.PG.dreb': { tier: 'VALIDATION', floor: 0.3 },
   'team.stealShare': { tier: 'VALIDATION', floor: 0.015 },
-  'usageCorrelation': { tier: 'VALIDATION', floor: 0.03 },
+  'usage.gap': { tier: 'VALIDATION', floor: 1 },
+  'usage.correlation': { tier: 'VALIDATION', floor: 0.05 },
 };
 
 function buildMeasures(): Measure[] {
@@ -217,6 +253,13 @@ function buildMeasures(): Measure[] {
         (get(c, `${family}.${b}.fgm`) + 0.5 * get(c, `${family}.${b}.fg3m`)) / get(c, `${family}.${b}.fga`));
     }
   }
+  for (const [kind, label] of [['threes', 'threes'], ['twos', 'twos']] as const) {
+    push('Shot context: defender distance', `open.${kind}`, `6+ft, share of ${label}`, 'share', (c) =>
+      get(c, `${kind}.6+ft`) / DISTANCES.reduce((s, d) => s + get(c, `${kind}.${d}`), 0));
+  }
+  push('Shot context: shot clock', 'clock.late', 'Under 7 seconds, share of attempts', 'share', (c) =>
+    (get(c, 'shotClock.7-4.fga') + get(c, 'shotClock.4-0.fga')) / CLOCKS.reduce((s, b) => s + get(c, `shotClock.${b}.fga`), 0));
+  push('Shot context: short midrange', 'shortMid.jumperShare', 'Short-midrange attempts from 10 feet or more', 'share', ratio('shortMid.jumper', 'shortMid'));
   for (const d of DISTANCES) {
     for (const b of DRIBBLES) {
       push('Shot context: defender distance by dribbles', `share.cross.${d}.${b}`, `${d}, ${b} dribbles, share within distance`, 'share', (c) =>
@@ -234,7 +277,10 @@ function buildMeasures(): Measure[] {
   }
   push('Player spread', 'team.stealShare', "Team steal leader's share of team steals", 'share', ratio('team.steals.leader', 'team.steals'));
   push('Player spread', 'team.scorerShare', "Top scorer's share of team points", 'share', ratio('team.points.leader', 'team.points'));
-  push('Player spread', 'usageCorrelation', 'Correlation of usage with attempts per minute', 'number', correlation);
+  const usageRate = (k: number) => ratio(`usage.${k}.fga`, `usage.${k}.min`, 36);
+  for (let k = 1; k <= USAGE_FIFTHS; k++) push('Player spread', `usage.${k}`, `Attempts per 36, usage fifth ${k} of ${USAGE_FIFTHS}`, 'number', usageRate(k));
+  push('Player spread', 'usage.gap', 'Attempts per 36, top usage fifth minus bottom fifth', 'number', (c) => usageRate(USAGE_FIFTHS)(c) - usageRate(1)(c));
+  push('Player spread', 'usage.correlation', 'Correlation of usage with attempts per minute', 'number', correlation);
   push('Player spread', 'pass.topReceiverShare', "Share of a passer's passes to their most frequent receiver", 'share', ratio('topReceiverPasses', 'pairPasses'));
   for (const s of SPREAD_STATS) {
     for (const p of POSITIONS) {
@@ -254,19 +300,21 @@ export const MEASURES = buildMeasures();
 
 function collectPlayByPlay(season: string, c: Counts): TeamLine[] {
   const lines = new Map<string, TeamLine>();
-  const line = (teamId: number, personId: number): TeamLine => {
-    const key = `${teamId}|${personId}`;
-    let l = lines.get(key);
-    if (!l) lines.set(key, (l = { teamId: String(teamId), points: 0, steals: 0 }));
-    return l;
-  };
   for (const key of ['teamGames', 'madeFg', 'andOnes', 'steals', 'badPassSteals', 'lostBallSteals']) add(c, key, 0);
   for (const gameId of listPbpGameIds(season)) {
     add(c, 'teamGames', 2);
     const rows = loadPbpGame(season, gameId).rows;
+    // A player appeared if any row names them; that is also where their stats are.
+    const box = new Map<number, Map<string, { points: number; steals: number }>>();
+    const line = (teamId: number, personId: number) => {
+      const team = box.get(teamId) ?? box.set(teamId, new Map()).get(teamId)!;
+      const id = String(personId);
+      return team.get(id) ?? team.set(id, { points: 0, steals: 0 }).get(id)!;
+    };
     let lastMade: { personId: number | null; period: number; clock: number } | null = null;
     rows.forEach((r, i) => {
       const description = r.description ?? '';
+      if (r.teamId !== null && r.personId) line(r.teamId, r.personId);
       if (r.actionType === 'Made Shot') {
         add(c, 'madeFg', 1);
         lastMade = { personId: r.personId, period: r.period, clock: r.clockSeconds ?? -1 };
@@ -292,6 +340,7 @@ function collectPlayByPlay(season: string, c: Counts): TeamLine[] {
         else if (turnover?.subType === 'Lost Ball') add(c, 'lostBallSteals', 1);
       }
     });
+    for (const [teamId, team] of box) addTeamGame(lines, String(teamId), team);
   }
   return [...lines.values()];
 }
@@ -302,7 +351,24 @@ function addShotLine(c: Counts, key: string, line: ShotLine | undefined): void {
   add(c, `${key}.fg3m`, line?.fg3m ?? 0);
 }
 
-function collectSeason(season: string): Counts {
+/** Possession-weighted usage over every season in the window, like the engine's stored usage. */
+function windowUsage(): Map<number, number> {
+  const sums = new Map<number, { usage: number; poss: number }>();
+  for (const season of TOUCH_SEASONS) {
+    for (const row of loadBoxAdvanced(season).rows) {
+      const usage = row.advanced?.usgPct;
+      const poss = row.advanced?.poss;
+      if (usage == null || !poss) continue;
+      const s = sums.get(row.personId) ?? { usage: 0, poss: 0 };
+      s.usage += usage * poss;
+      s.poss += poss;
+      sums.set(row.personId, s);
+    }
+  }
+  return new Map([...sums].map(([id, s]) => [id, s.usage / s.poss]));
+}
+
+function collectSeason(season: string, usage: Map<number, number>): Counts {
   const c: Counts = {};
   const teamLines = collectPlayByPlay(season, c);
 
@@ -324,8 +390,16 @@ function collectSeason(season: string): Counts {
       for (const b of buckets) addShotLine(c, `${family}.${b}`, lines[b]);
     }
     for (const d of DISTANCES) {
+      add(c, `threes.${d}`, row.defenderDistance[d]?.fg3a ?? 0);
+      add(c, `twos.${d}`, row.defenderDistance[d]?.fg2a ?? 0);
       for (const b of DRIBBLES) addShotLine(c, `cross.${d}.${b}`, row.byDefenderDistance[d]?.dribbles?.[b]);
     }
+  }
+
+  for (const shot of loadShotEvents(season).rows) {
+    if (classifyShot(shot) !== 'short_midrange') continue;
+    add(c, 'shortMid', 1);
+    if ((shot.shotDistance ?? 0) >= 10) add(c, 'shortMid.jumper', 1);
   }
 
   const positions = new Map(loadPlayers(season).rows.map((p) => [p.personId, p.position]));
@@ -339,7 +413,7 @@ function collectSeason(season: string): Counts {
       position: NBA_PRIMARY_POSITION_MAP[positions.get(row.personId) ?? ''] ?? NBA_POSITION_FALLBACK,
       minutes: total(g.min),
       fga: total(g.fga),
-      usage: row.advanced?.usgPct ?? 0,
+      usage: usage.get(row.personId) ?? 0,
       stats: { stl: total(g.stl), blk: total(g.blk), oreb: total(g.oreb), dreb: total(g.dreb), ast: total(g.ast) },
     };
   });
@@ -369,7 +443,8 @@ export interface TouchTargets {
 }
 
 export function collectTouchTargets(): TouchTargets {
-  const perSeason = TOUCH_SEASONS.map((season) => ({ season, counts: collectSeason(season) }));
+  const usage = windowUsage();
+  const perSeason = TOUCH_SEASONS.map((season) => ({ season, counts: collectSeason(season, usage) }));
   const pooled: Counts = {};
   for (const { counts } of perSeason) for (const [k, v] of Object.entries(counts)) add(pooled, k, v);
   return { perSeason, pooled };
@@ -395,17 +470,18 @@ interface EventSummary {
   transfers: Record<'pass' | 'handoff', number>;
   halfCourtWindows: number;
   halfCourtTransfers: number;
+  halfCourtShare: { covered: number; covered_half_court: number; placed: number; placed_front_court: number };
   passesPerWindow: { passes: number; windows: number }[];
   pointsByPasses: { passes: number; possessions: number; points: number }[];
   touchEndings: { touch: number; ending: string; n: number }[];
   makes: { n: number; assisted: number; last_passer_credited: number };
-  assistByGapAndDribbles: { half_seconds: number; dribbles: number | null; n: number; credited: number }[];
+  assistByGapAndDribbles: { half_seconds: number; dribbles: number | null; n: number; credited: number; right_passer: number }[];
   ballScreens: { n: number; switched: number; helped_1s: number; helped_3s: number; median_help_delay_s: number };
 }
 
 const EVENT_SUMMARY = path.join(process.cwd(), 'data', 'external', 'event_summary.json');
 
-/** Detected passes per team-game over official ones for the same 2015-16 games: 273 of 301. */
+/** Detected passes per team-game in the 631 games over the official 2015-16 league average: 273 of 301. */
 const PASS_DETECTION_RATE = 273 / 301;
 
 /** Undo random misses: the true distribution whose thinned version was observed. */
@@ -436,8 +512,7 @@ const pct = (n: number, d: number): string => (d === 0 ? '-' : `${((100 * n) / d
 
 function renderEventSections(e: EventSummary, pooled: Counts): string[] {
   const L: string[] = [];
-  const allTransfers = e.transfers.pass + e.transfers.handoff;
-  const share = e.halfCourtTransfers / allTransfers;
+  const h = e.halfCourtShare;
   const passes = get(pooled, 'passes') / get(pooled, 'teamGames');
   L.push('## Possession shape, 2015-16 (INFORMATIONAL)', '');
   L.push(`Source: ${e.games} games, ${e.touches} touches, ${e.transfers.pass} completed passes and ${e.transfers.handoff}`);
@@ -446,7 +521,7 @@ function renderEventSections(e: EventSummary, pooled: Counts): string[] {
   L.push('Handoffs count as passes in this section.', '');
   L.push('### Passes per half-court possession', '');
   L.push(`The detector finds 273 of the 301 official passes per team-game. The "corrected" column assumes`);
-  L.push('those misses fall at random. The gap between the columns is the sensitivity to missed passes.', '');
+  L.push('those misses fall at random; it covers passes, and handoffs are assumed to be missed as often. The gap between the columns is the sensitivity to missed passes.', '');
   L.push('| Passes | Detected | Corrected | Points per possession, no offensive rebound |', '|---|---|---|---|');
   const corrected = correctForMissedPasses(e.passesPerWindow);
   const mean = e.halfCourtTransfers / e.halfCourtWindows;
@@ -458,8 +533,10 @@ function renderEventSections(e: EventSummary, pooled: Counts): string[] {
   }
   L.push(`| Mean | ${mean.toFixed(2)} | ${(mean / PASS_DETECTION_RATE).toFixed(2)} | |`, '');
   L.push('### Half-court share of passes (assumption)', '');
-  L.push(`${pct(e.halfCourtTransfers, allTransfers)} of detected 2015-16 passes and handoffs fall inside a half-court possession.`);
-  L.push(`Applied to the current ${passes.toFixed(1)} passes per team-game, that is ${(passes * share).toFixed(1)} half-court passes per team-game.`);
+  L.push('| Basis | Half-court share | Per team-game at the current ' + passes.toFixed(1) + ' passes |', '|---|---|---|');
+  L.push(`| Possessions with a half-court window and no offensive rebound | ${pct(h.covered_half_court, h.covered)} | ${((passes * h.covered_half_court) / h.covered).toFixed(0)} |`);
+  L.push(`| All possessions, non-transition passes after the ball first reaches the front court | ${pct(h.placed_front_court, h.placed)} | ${((passes * h.placed_front_court) / h.placed).toFixed(0)} |`, '');
+  L.push('The first row is the estimate; the second is an upper bound.');
   L.push('This assumes the 2015-16 share still holds; no current source separates the two.', '');
   L.push('### How a half-court touch ends, by touch number', '');
   const endings = ['pass', 'handoff', 'shot', 'turnover', 'none'];
@@ -498,15 +575,16 @@ function renderEventSections(e: EventSummary, pooled: Counts): string[] {
     L.push(`| ${h === 10 ? '5.0+' : `${(h / 2).toFixed(1)}-${((h + 1) / 2).toFixed(1)}`} | ${cell(rows)} | ${cols.map((d) => cell(rows.filter((r) => r.dribbles === d))).join(' | ')} |`);
   }
   L.push('', 'Cells under 25 makes are blank. "All" includes makes with no dribble count.', '');
-  L.push('Error rates of candidate cutoffs. "Missed" is credited makes the rule leaves out;');
-  L.push('"false" is uncredited makes it includes:', '');
-  L.push('| Released within | Dribbles at most | Makes credited by rule | Missed, share of credited | False, share of uncredited | False, share of rule credits |', '|---|---|---|---|---|---|');
+  L.push('Error rates of candidate cutoffs, on makes with a detected pass to the shooter. "Missed" is credited');
+  L.push('makes the rule leaves out; "false" is uncredited makes it includes. "Wrong player or no assist" also');
+  L.push('counts credits where the official assister was someone other than the last detected passer:', '');
+  L.push('| Released within | Dribbles at most | Makes credited by rule | Missed, share of credited | False, share of uncredited | False, share of rule credits | Wrong player or no assist, share of rule credits |', '|---|---|---|---|---|---|---|');
   for (const half of [3, 4, 5, 6, 7, 8]) {
     for (const cap of [null, 1, 2, 3]) {
       const rows = linked.filter((r) => r.half_seconds < half && (cap === null || (r.dribbles !== null && r.dribbles <= cap)));
       const m = rows.reduce((s, r) => s + r.n, 0);
       const ok = rows.reduce((s, r) => s + r.credited, 0);
-      L.push(`| ${(half / 2).toFixed(1)} s | ${cap ?? 'any'} | ${pct(m, n)} | ${pct(credited - ok, credited)} | ${pct(m - ok, n - credited)} | ${pct(m - ok, m)} |`);
+      L.push(`| ${(half / 2).toFixed(1)} s | ${cap ?? 'any'} | ${pct(m, n)} | ${pct(credited - ok, credited)} | ${pct(m - ok, n - credited)} | ${pct(m - ok, m)} | ${pct(m - rows.reduce((s, r) => s + r.right_passer, 0), m)} |`);
     }
   }
   L.push('');
@@ -535,15 +613,17 @@ function renderReport(t: TouchTargets, e: EventSummary, versions: string[]): str
   L.push('spelled out there and are the commonly published tracking definitions.', '');
   L.push('| Measure | What the NBA counts | What the engine counts |', '|---|---|---|');
   L.push('| Touch | Each time a player touches and possesses the ball (glossary), including backcourt, rebounds and inbounds catches | One per spell of possession: a catch, rebound, steal or inbounds catch, until the player passes, shoots or loses the ball |');
-  L.push('| Front-court touch | A touch made in the front court (glossary) | A touch as above that begins after the ball crosses half court, transition included |');
+  L.push('| Front-court touch | A touch made in the front court (glossary) | Any touch that begins in the front court or is carried into it, so the touch that brings the ball up counts once. Transition included, so this is a whole-engine measure |');
   L.push('| Pass | Every pass made (glossary), backcourt and non-advancing included | Every completed teammate transfer. A handoff counts as a pass; whether NBA.com counts handoffs is not documented |');
-  L.push('| Drive | A player attacks the basket off the dribble in the half court; not counted if they start close to the basket, catch on the move or are cut off at once on the perimeter (glossary) | A half-court touch that starts on the perimeter and gets past the first line of defense off the dribble |');
-  L.push('| Catch-and-shoot | A jump shot from outside 10 feet, ball held 2 seconds or less, no dribbles | Same rule on zone, seconds held and dribbles |');
-  L.push('| Pull-up | A jump shot from outside 10 feet after one or more dribbles | Same rule on zone and dribbles |');
+  L.push('| Drive | A player attacks the basket off the dribble in the half court; not counted if they start close to the basket, catch on the move or are cut off at once on the perimeter (glossary) | A half-court touch that starts on the perimeter and attacks off the dribble without being stopped at once. Whether it beat the defender is recorded separately |');
+  L.push('| Catch-and-shoot | A jump shot from outside 10 feet, ball held 2 seconds or less, no dribbles | Any three, long midrange, or short midrange labelled a jumper, with the same limits on seconds held and dribbles |');
+  L.push('| Pull-up | A jump shot from outside 10 feet after one or more dribbles | Same shots after one or more dribbles. Short midrange needs a label, because the 10-foot line cuts through that zone; the share beyond 10 feet is in the short midrange table |');
   L.push('| Potential assist | A pass to a teammate who shoots within 1 dribble of receiving it (glossary) | Same rule: the last pass before a shot taken with at most 1 dribble, made or missed |');
   L.push('| Secondary assist | A pass to a player who records an assist within 1 second and without dribbling (glossary) | Same rule |');
-  L.push('| Defender distance | Distance to the closest defender at release | The openness state of the shot, mapped to the four distance bands |');
-  L.push('| Steal cause | Turnover type on the play-by-play row paired with the steal | Turnover type on the same event |');
+  L.push('| Defender distance | Distance to the closest defender at release | The openness state of the shot, mapped to the four distance bands. The mapping is fixed before tuning |');
+  L.push('| Steal cause | Turnover type on the play-by-play row paired with the steal | A cause on the steal event, bad pass or lost ball. The current event type has no such field |');
+  L.push('| Usage | Possession-weighted usage rate over the three seasons | The usage rate stored on the player |');
+  L.push("| Leader's share | The season leader's total over the team's total in games the leader appeared in | Same rule |");
   L.push('| And-one | A made field goal followed by "Free Throw 1 of 1" by the same player within 10 seconds of game clock | The `and_one` outcome |', '');
 
   L.push('## Limits of the data', '');
@@ -555,6 +635,9 @@ function renderReport(t: TouchTargets, e: EventSummary, versions: string[]): str
   L.push('- Defender distance crossed with shot clock loses up to about 5% of attempts and is not reported.');
   L.push('- "ShotClock Off" returns no rows, so late-period shots with the clock off are in no shot-clock bucket.');
   L.push(`- ${pct(paired, sum('steals'))} of steals pair with a "Bad Pass" or "Lost Ball" turnover row; the rest are in neither count.`);
+  L.push('- Per-36 and usage measures multiply per-game averages, rounded to one decimal, by games. Against exact totals the largest single-season effect is 0.05.');
+  L.push('- Tracking and the shot dashboard disagree on pull-ups by about 1.3 per team-game in the last two seasons.');
+  L.push('- Position labels follow the NBA listing: PG is "G", SG is "G-F", SF is "F" or "F-G", PF is "F-C" or "C-F", C is "C".');
   L.push('- The 2015-16 detector finds about 8% fewer passes and about 12% more touches than official counts.');
   L.push('  Missed passes inflate the zero-pass share and leave touches ending in "none".');
   L.push("- Help events are weak evidence: the dataset's authors confirmed 12 of 48 on video. Order and timing only.");
@@ -565,7 +648,7 @@ function renderReport(t: TouchTargets, e: EventSummary, versions: string[]): str
     L.push(`| Measure | Target | ${seasons.join(' | ')} | Tolerance | Set by |`, `|---|---|${seasons.map(() => '---').join('|')}|---|---|`);
     for (const m of MEASURES.filter((x) => x.tier === tier)) {
       const tol = toleranceFor(m, t)!;
-      L.push(`| ${m.label}${m.key.startsWith('share.') || m.key.startsWith('efg.') ? ` (${m.section.replace('Shot context: ', '')})` : ''} | ${formatValue(m, m.value(t.pooled))} | ${t.perSeason.map((s) => formatValue(m, m.value(s.counts))).join(' | ')} | ±${m.format === 'share' ? `${(tol.tol * 100).toFixed(1)} pts` : tol.tol.toFixed(2)} | ${tol.boundBy} |`);
+      L.push(`| ${m.label}${/^(share|efg|open)\./.test(m.key) ? ` (${m.section.replace('Shot context: ', '')})` : ''} | ${formatValue(m, m.value(t.pooled))} | ${t.perSeason.map((s) => formatValue(m, m.value(s.counts))).join(' | ')} | ±${m.format === 'share' ? `${(tol.tol * 100).toFixed(1)} pts` : tol.tol.toFixed(2)} | ${tol.boundBy} |`);
     }
     L.push('');
   }

@@ -63,6 +63,20 @@ def main() -> int:
                   and t.team_id = w.offense_team_id
                   and t.t_release_ms between w.t_cross and w.t_end) detected
         from windows w""")
+    # Half-court share of passes. Some possessions have no window and extra
+    # shots after an offensive rebound fall outside it, so the estimate uses
+    # only possessions a window covers in full. The ledger bound counts every
+    # non-transition pass after the ball first reaches the front court.
+    db.execute(f"""create table placed as
+        select l.poss_uid, l.n_oreb, l.is_transition,
+               l.poss_uid in (select poss_uid from {ghost('possessions.parquet')}) has_window,
+               t.t_release_ms >= l.t_first_frontcourt_ms in_front,
+               exists (select 1 from windows w where w.game_id = t.game_id
+                 and w.offense_team_id = t.team_id
+                 and t.t_release_ms between w.t_cross and w.t_end) in_half_court
+        from transfers t join {core('tables/ledger.parquet')} l
+          on l.game_id = t.game_id and l.offense_team_id = t.team_id
+         and t.t_release_ms >= l.t_start_ms and t.t_release_ms < l.t_end_ms""")
     # Last transfer before each made shot, against the official assist credit.
     db.execute(f"""create table makes as
         with s as (
@@ -83,6 +97,12 @@ def main() -> int:
         "touches": rows(f"select count(*) n from {core('events/possession_touch.parquet')}")[0]["n"],
         "halfCourtWindows": rows("select count(*) n from windows")[0]["n"],
         "halfCourtTransfers": rows("select sum(detected)::bigint n from shape")[0]["n"],
+        "halfCourtShare": rows("""
+            select sum((has_window and n_oreb = 0)::int)::bigint covered,
+                   sum((has_window and n_oreb = 0 and in_half_court)::int)::bigint covered_half_court,
+                   count(*) placed,
+                   sum((not is_transition and in_front)::int)::bigint placed_front_court
+            from placed""")[0],
         "passesPerWindow": rows(f"""
             select detected passes, count(*) windows
             from shape group by 1 order by 1"""),
@@ -102,7 +122,8 @@ def main() -> int:
             select least(gap_ms // 500, {MAX_GAP_HALF_SECONDS})::int half_seconds,
                    case when d is not null then least(d, {MAX_DRIBBLES}) end::int dribbles,
                    count(*) n,
-                   sum((assister > 0)::int)::bigint credited
+                   sum((assister > 0)::int)::bigint credited,
+                   sum((assister > 0 and passer_id = assister)::int)::bigint right_passer
             from makes where {linked} group by 1, 2 order by 1, 2 nulls last"""),
         "ballScreens": rows(f"""
             select count(*) n, sum(switched::int)::bigint switched,

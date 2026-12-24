@@ -19,15 +19,17 @@ spelled out there and are the commonly published tracking definitions.
 | Measure | What the NBA counts | What the engine counts |
 |---|---|---|
 | Touch | Each time a player touches and possesses the ball (glossary), including backcourt, rebounds and inbounds catches | One per spell of possession: a catch, rebound, steal or inbounds catch, until the player passes, shoots or loses the ball |
-| Front-court touch | A touch made in the front court (glossary) | A touch as above that begins after the ball crosses half court, transition included |
+| Front-court touch | A touch made in the front court (glossary) | Any touch that begins in the front court or is carried into it, so the touch that brings the ball up counts once. Transition included, so this is a whole-engine measure |
 | Pass | Every pass made (glossary), backcourt and non-advancing included | Every completed teammate transfer. A handoff counts as a pass; whether NBA.com counts handoffs is not documented |
-| Drive | A player attacks the basket off the dribble in the half court; not counted if they start close to the basket, catch on the move or are cut off at once on the perimeter (glossary) | A half-court touch that starts on the perimeter and gets past the first line of defense off the dribble |
-| Catch-and-shoot | A jump shot from outside 10 feet, ball held 2 seconds or less, no dribbles | Same rule on zone, seconds held and dribbles |
-| Pull-up | A jump shot from outside 10 feet after one or more dribbles | Same rule on zone and dribbles |
+| Drive | A player attacks the basket off the dribble in the half court; not counted if they start close to the basket, catch on the move or are cut off at once on the perimeter (glossary) | A half-court touch that starts on the perimeter and attacks off the dribble without being stopped at once. Whether it beat the defender is recorded separately |
+| Catch-and-shoot | A jump shot from outside 10 feet, ball held 2 seconds or less, no dribbles | Any three, long midrange, or short midrange labelled a jumper, with the same limits on seconds held and dribbles |
+| Pull-up | A jump shot from outside 10 feet after one or more dribbles | Same shots after one or more dribbles. Short midrange needs a label, because the 10-foot line cuts through that zone; the share beyond 10 feet is in the short midrange table |
 | Potential assist | A pass to a teammate who shoots within 1 dribble of receiving it (glossary) | Same rule: the last pass before a shot taken with at most 1 dribble, made or missed |
 | Secondary assist | A pass to a player who records an assist within 1 second and without dribbling (glossary) | Same rule |
-| Defender distance | Distance to the closest defender at release | The openness state of the shot, mapped to the four distance bands |
-| Steal cause | Turnover type on the play-by-play row paired with the steal | Turnover type on the same event |
+| Defender distance | Distance to the closest defender at release | The openness state of the shot, mapped to the four distance bands. The mapping is fixed before tuning |
+| Steal cause | Turnover type on the play-by-play row paired with the steal | A cause on the steal event, bad pass or lost ball. The current event type has no such field |
+| Usage | Possession-weighted usage rate over the three seasons | The usage rate stored on the player |
+| Leader's share | The season leader's total over the team's total in games the leader appeared in | Same rule |
 | And-one | A made field goal followed by "Free Throw 1 of 1" by the same player within 10 seconds of game clock | The `and_one` outcome |
 
 ## Limits of the data
@@ -37,6 +39,9 @@ spelled out there and are the commonly published tracking definitions.
 - Defender distance crossed with shot clock loses up to about 5% of attempts and is not reported.
 - "ShotClock Off" returns no rows, so late-period shots with the clock off are in no shot-clock bucket.
 - 100.0% of steals pair with a "Bad Pass" or "Lost Ball" turnover row; the rest are in neither count.
+- Per-36 and usage measures multiply per-game averages, rounded to one decimal, by games. Against exact totals the largest single-season effect is 0.05.
+- Tracking and the shot dashboard disagree on pull-ups by about 1.3 per team-game in the last two seasons.
+- Position labels follow the NBA listing: PG is "G", SG is "G-F", SF is "F" or "F-G", PF is "F-C" or "C-F", C is "C".
 - The 2015-16 detector finds about 8% fewer passes and about 12% more touches than official counts.
   Missed passes inflate the zero-pass share and leave touches ending in "none".
 - Help events are weak evidence: the dataset's authors confirmed 12 of 48 on video. Order and timing only.
@@ -49,14 +54,14 @@ spelled out there and are the commonly published tracking definitions.
 | Front-court touches | 212.12 | 208.60 | 213.50 | 214.28 | ±8.00 | floor |
 | Drives | 47.76 | 48.24 | 47.05 | 47.99 | ±1.50 | floor |
 | Catch-and-shoot attempts | 27.60 | 26.61 | 28.04 | 28.15 | ±1.00 | floor |
-| Pull-up attempts | 22.28 | 21.94 | 22.58 | 22.33 | ±1.00 | floor |
+| Pull-up attempts | 22.28 | 21.94 | 22.58 | 22.33 | ±1.50 | floor |
 | Potential assists | 46.58 | 45.40 | 47.15 | 47.19 | ±1.50 | floor |
 | Steals off a bad pass | 4.98 | 4.71 | 5.10 | 5.14 | ±0.40 | floor |
 | Steals off a lost ball | 3.05 | 2.76 | 3.10 | 3.28 | ±0.40 | floor |
 | 6+ft, share of attempts (defender distance) | 24.6% | 24.2% | 25.2% | 24.4% | ±1.2 pts | floor |
 | Steals per 36, top 15 | 2.28 | 2.07 | 2.38 | 2.42 | ±0.22 | season |
 | Offensive rebounds per 36, top 15 | 4.84 | 4.50 | 4.89 | 5.15 | ±0.34 | season |
-| Top scorer's share of team points | 17.6% | 18.6% | 17.5% | 16.8% | ±1.0 pts | floor |
+| Top scorer's share of team points | 20.4% | 21.0% | 20.4% | 19.8% | ±1.0 pts | floor |
 | And-one rate per made field goal | 5.6% | 5.8% | 5.4% | 5.7% | ±0.5 pts | floor |
 
 ## VALIDATION
@@ -72,8 +77,9 @@ spelled out there and are the commonly published tracking definitions.
 | Blocks per 36, top 15 | 2.55 | 2.66 | 2.45 | 2.53 | ±0.20 | floor |
 | Defensive rebounds per 36, top 15 | 9.71 | 9.66 | 9.89 | 9.59 | ±0.40 | floor |
 | Assists per 36, top 15 | 9.12 | 9.07 | 9.20 | 9.08 | ±0.40 | floor |
-| Team steal leader's share of team steals | 15.0% | 15.5% | 14.9% | 14.6% | ±1.5 pts | floor |
-| Correlation of usage with attempts per minute | 0.97 | 0.98 | 0.97 | 0.97 | ±0.03 | floor |
+| Team steal leader's share of team steals | 17.0% | 17.6% | 16.8% | 16.6% | ±1.5 pts | floor |
+| Attempts per 36, top usage fifth minus bottom fifth | 9.33 | 9.32 | 9.46 | 9.21 | ±1.00 | floor |
+| Correlation of usage with attempts per minute | 0.93 | 0.93 | 0.94 | 0.92 | ±0.05 | floor |
 | Share of a passer's passes to their most frequent receiver | 23.8% | 24.8% | 23.6% | 22.9% | ±2.0 pts | floor |
 | Defensive rebounds, PG | 3.77 | 3.76 | 3.77 | 3.79 | ±0.30 | floor |
 
@@ -123,6 +129,8 @@ spelled out there and are the commonly published tracking definitions.
 | 2-4ft, eFG% | 53.4% | 53.5% | 53.0% | 53.8% | INFORMATIONAL |
 | 4-6ft, eFG% | 54.7% | 54.6% | 54.7% | 54.8% | INFORMATIONAL |
 | 6+ft, eFG% | 59.2% | 59.6% | 59.1% | 58.8% | VALIDATION |
+| 6+ft, share of threes | 49.3% | 52.3% | 48.3% | 47.6% | INFORMATIONAL |
+| 6+ft, share of twos | 7.2% | 5.8% | 8.1% | 7.7% | INFORMATIONAL |
 
 ### Shot context: touch time
 
@@ -166,6 +174,13 @@ spelled out there and are the commonly published tracking definitions.
 | 15-7, eFG% | 54.6% | 54.9% | 54.3% | 54.6% | INFORMATIONAL |
 | 7-4, eFG% | 51.0% | 51.5% | 50.9% | 50.5% | INFORMATIONAL |
 | 4-0, eFG% | 43.1% | 43.0% | 42.3% | 43.9% | INFORMATIONAL |
+| Under 7 seconds, share of attempts | 18.1% | 18.8% | 18.0% | 17.3% | INFORMATIONAL |
+
+### Shot context: short midrange
+
+| Measure | Pooled | 2023-24 | 2024-25 | 2025-26 | Tier |
+|---|---|---|---|---|---|
+| Short-midrange attempts from 10 feet or more | 31.4% | 31.7% | 30.3% | 32.2% | INFORMATIONAL |
 
 ### Shot context: defender distance by dribbles
 
@@ -221,9 +236,15 @@ spelled out there and are the commonly published tracking definitions.
 | Offensive rebounds per 36, top 15 | 4.84 | 4.50 | 4.89 | 5.15 | ENFORCED |
 | Defensive rebounds per 36, top 15 | 9.71 | 9.66 | 9.89 | 9.59 | VALIDATION |
 | Assists per 36, top 15 | 9.12 | 9.07 | 9.20 | 9.08 | VALIDATION |
-| Team steal leader's share of team steals | 15.0% | 15.5% | 14.9% | 14.6% | VALIDATION |
-| Top scorer's share of team points | 17.6% | 18.6% | 17.5% | 16.8% | ENFORCED |
-| Correlation of usage with attempts per minute | 0.97 | 0.98 | 0.97 | 0.97 | VALIDATION |
+| Team steal leader's share of team steals | 17.0% | 17.6% | 16.8% | 16.6% | VALIDATION |
+| Top scorer's share of team points | 20.4% | 21.0% | 20.4% | 19.8% | ENFORCED |
+| Attempts per 36, usage fifth 1 of 5 | 9.12 | 9.18 | 9.18 | 9.00 | INFORMATIONAL |
+| Attempts per 36, usage fifth 2 of 5 | 11.34 | 11.08 | 11.29 | 11.62 | INFORMATIONAL |
+| Attempts per 36, usage fifth 3 of 5 | 13.01 | 13.09 | 12.83 | 13.12 | INFORMATIONAL |
+| Attempts per 36, usage fifth 4 of 5 | 15.15 | 15.28 | 14.99 | 15.17 | INFORMATIONAL |
+| Attempts per 36, usage fifth 5 of 5 | 18.46 | 18.50 | 18.65 | 18.21 | INFORMATIONAL |
+| Attempts per 36, top usage fifth minus bottom fifth | 9.33 | 9.32 | 9.46 | 9.21 | VALIDATION |
+| Correlation of usage with attempts per minute | 0.93 | 0.93 | 0.94 | 0.92 | VALIDATION |
 | Share of a passer's passes to their most frequent receiver | 23.8% | 24.8% | 23.6% | 22.9% | VALIDATION |
 
 ### Per 36 by position
@@ -272,7 +293,7 @@ Handoffs count as passes in this section.
 ### Passes per half-court possession
 
 The detector finds 273 of the 301 official passes per team-game. The "corrected" column assumes
-those misses fall at random. The gap between the columns is the sensitivity to missed passes.
+those misses fall at random; it covers passes, and handoffs are assumed to be missed as often. The gap between the columns is the sensitivity to missed passes.
 
 | Passes | Detected | Corrected | Points per possession, no offensive rebound |
 |---|---|---|---|
@@ -288,8 +309,12 @@ those misses fall at random. The gap between the columns is the sensitivity to m
 
 ### Half-court share of passes (assumption)
 
-53.0% of detected 2015-16 passes and handoffs fall inside a half-court possession.
-Applied to the current 284.8 passes per team-game, that is 150.8 half-court passes per team-game.
+| Basis | Half-court share | Per team-game at the current 284.8 passes |
+|---|---|---|
+| Possessions with a half-court window and no offensive rebound | 60.1% | 171 |
+| All possessions, non-transition passes after the ball first reaches the front court | 66.3% | 189 |
+
+The first row is the estimate; the second is an upper bound.
 This assumes the 2015-16 share still holds; no current source separates the two.
 
 ### How a half-court touch ends, by touch number
@@ -339,32 +364,33 @@ Share of makes credited with an assist, by seconds from catch to release and dri
 
 Cells under 25 makes are blank. "All" includes makes with no dribble count.
 
-Error rates of candidate cutoffs. "Missed" is credited makes the rule leaves out;
-"false" is uncredited makes it includes:
+Error rates of candidate cutoffs, on makes with a detected pass to the shooter. "Missed" is credited
+makes the rule leaves out; "false" is uncredited makes it includes. "Wrong player or no assist" also
+counts credits where the official assister was someone other than the last detected passer:
 
-| Released within | Dribbles at most | Makes credited by rule | Missed, share of credited | False, share of uncredited | False, share of rule credits |
-|---|---|---|---|---|---|
-| 1.5 s | any | 47.8% | 26.5% | 2.4% | 1.8% |
-| 1.5 s | 1 | 47.7% | 26.6% | 2.4% | 1.8% |
-| 1.5 s | 2 | 47.7% | 26.5% | 2.4% | 1.8% |
-| 1.5 s | 3 | 47.7% | 26.5% | 2.4% | 1.8% |
-| 2.0 s | any | 55.8% | 15.4% | 5.0% | 3.2% |
-| 2.0 s | 1 | 54.7% | 16.8% | 4.4% | 2.9% |
-| 2.0 s | 2 | 55.5% | 15.8% | 4.9% | 3.2% |
-| 2.0 s | 3 | 55.6% | 15.7% | 4.9% | 3.2% |
-| 2.5 s | any | 63.7% | 6.6% | 11.4% | 6.5% |
-| 2.5 s | 1 | 59.3% | 11.4% | 7.6% | 4.7% |
-| 2.5 s | 2 | 62.9% | 7.6% | 10.8% | 6.2% |
-| 2.5 s | 3 | 63.1% | 7.5% | 11.1% | 6.4% |
-| 3.0 s | any | 69.5% | 2.8% | 20.6% | 10.7% |
-| 3.0 s | 1 | 61.8% | 9.5% | 11.2% | 6.5% |
-| 3.0 s | 2 | 67.7% | 4.4% | 18.4% | 9.8% |
-| 3.0 s | 3 | 68.7% | 3.8% | 20.1% | 10.6% |
-| 3.5 s | any | 74.4% | 1.2% | 31.4% | 15.3% |
-| 3.5 s | 1 | 63.5% | 8.9% | 14.8% | 8.4% |
-| 3.5 s | 2 | 71.0% | 3.3% | 25.5% | 13.0% |
-| 3.5 s | 3 | 73.1% | 2.4% | 29.9% | 14.8% |
-| 4.0 s | any | 78.1% | 0.8% | 40.7% | 18.9% |
-| 4.0 s | 1 | 64.6% | 8.7% | 17.4% | 9.7% |
-| 4.0 s | 2 | 73.0% | 3.0% | 30.6% | 15.2% |
-| 4.0 s | 3 | 76.0% | 2.0% | 37.2% | 17.7% |
+| Released within | Dribbles at most | Makes credited by rule | Missed, share of credited | False, share of uncredited | False, share of rule credits | Wrong player or no assist, share of rule credits |
+|---|---|---|---|---|---|---|
+| 1.5 s | any | 47.8% | 26.5% | 2.4% | 1.8% | 5.5% |
+| 1.5 s | 1 | 47.7% | 26.6% | 2.4% | 1.8% | 5.5% |
+| 1.5 s | 2 | 47.7% | 26.5% | 2.4% | 1.8% | 5.5% |
+| 1.5 s | 3 | 47.7% | 26.5% | 2.4% | 1.8% | 5.5% |
+| 2.0 s | any | 55.8% | 15.4% | 5.0% | 3.2% | 6.9% |
+| 2.0 s | 1 | 54.7% | 16.8% | 4.4% | 2.9% | 6.5% |
+| 2.0 s | 2 | 55.5% | 15.8% | 4.9% | 3.2% | 6.9% |
+| 2.0 s | 3 | 55.6% | 15.7% | 4.9% | 3.2% | 6.9% |
+| 2.5 s | any | 63.7% | 6.6% | 11.4% | 6.5% | 10.1% |
+| 2.5 s | 1 | 59.3% | 11.4% | 7.6% | 4.7% | 8.3% |
+| 2.5 s | 2 | 62.9% | 7.6% | 10.8% | 6.2% | 9.8% |
+| 2.5 s | 3 | 63.1% | 7.5% | 11.1% | 6.4% | 10.0% |
+| 3.0 s | any | 69.5% | 2.8% | 20.6% | 10.7% | 14.2% |
+| 3.0 s | 1 | 61.8% | 9.5% | 11.2% | 6.5% | 10.1% |
+| 3.0 s | 2 | 67.7% | 4.4% | 18.4% | 9.8% | 13.3% |
+| 3.0 s | 3 | 68.7% | 3.8% | 20.1% | 10.6% | 14.1% |
+| 3.5 s | any | 74.4% | 1.2% | 31.4% | 15.3% | 18.6% |
+| 3.5 s | 1 | 63.5% | 8.9% | 14.8% | 8.4% | 11.9% |
+| 3.5 s | 2 | 71.0% | 3.3% | 25.5% | 13.0% | 16.4% |
+| 3.5 s | 3 | 73.1% | 2.4% | 29.9% | 14.8% | 18.1% |
+| 4.0 s | any | 78.1% | 0.8% | 40.7% | 18.9% | 22.1% |
+| 4.0 s | 1 | 64.6% | 8.7% | 17.4% | 9.7% | 13.2% |
+| 4.0 s | 2 | 73.0% | 3.0% | 30.6% | 15.2% | 18.5% |
+| 4.0 s | 3 | 76.0% | 2.0% | 37.2% | 17.7% | 20.9% |
