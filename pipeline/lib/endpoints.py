@@ -2,7 +2,7 @@
 
 Every endpoint class and parameter below was verified against the installed
 nba_api package (see pipeline/README.md). Each group expands a manifest entry
-into concrete request specs; dynamic groups (shot_charts, pbp) enumerate
+into concrete request specs; dynamic groups (shot_charts, pbp, pt_passes) enumerate
 their targets from previously harvested raw files.
 """
 
@@ -12,6 +12,7 @@ import nba_api
 from nba_api.stats.endpoints import (
     draftcombinestats,
     leaguedashlineups,
+    leaguedashplayerptshot,
     leaguedashplayershotlocations,
     leaguedashplayerstats,
     leaguedashptdefend,
@@ -20,6 +21,7 @@ from nba_api.stats.endpoints import (
     leaguehustlestatsplayer,
     leagueseasonmatchups,
     playbyplayv3,
+    playerdashptpass,
     playerindex,
     shotchartdetail,
     synergyplaytypes,
@@ -56,12 +58,37 @@ DEFEND_CATEGORIES = [
     "Less Than 6Ft", "Less Than 10Ft", "Greater Than 15Ft",
 ]
 
+# LeagueDashPlayerPtShot filters, each checked against the live API
+# (2026-12-24): manifest param name -> (nba_api kwarg, buckets). Distance and
+# dribble buckets partition the season's shots. Touch-time and shot-clock
+# buckets omit a small untracked remainder ("ShotClock Off" returns no rows),
+# and GeneralRange omits "Other"; the unfiltered request is the denominator.
+PT_SHOT_DISTANCE = ("CloseDefDistRange", "close_def_dist_range_nullable", [
+    "0-2 Feet - Very Tight", "2-4 Feet - Tight", "4-6 Feet - Open",
+    "6+ Feet - Wide Open",
+])
+PT_SHOT_CONTEXTS = [
+    ("TouchTimeRange", "touch_time_range_nullable", [
+        "Touch < 2 Seconds", "Touch 2-6 Seconds", "Touch 6+ Seconds",
+    ]),
+    ("DribbleRange", "dribble_range_nullable", [
+        "0 Dribbles", "1 Dribble", "2 Dribbles", "3-6 Dribbles", "7+ Dribbles",
+    ]),
+    ("ShotClockRange", "shot_clock_range_nullable", [
+        "24-22", "22-18 Very Early", "18-15 Early", "15-7 Average",
+        "7-4 Late", "4-0 Very Late",
+    ]),
+    ("GeneralRange", "general_range_nullable", [
+        "Catch and Shoot", "Pullups", "Less Than 10 ft",
+    ]),
+]
+
 # Groups are always processed in this order so dynamic groups (shot_charts,
 # pbp) can enumerate from prerequisites harvested in the same run.
 GROUP_ORDER = [
     "static", "player_index", "box_advanced", "shot_locations", "game_logs",
     "shot_charts", "synergy", "tracking", "pt_defend", "hustle", "lineups",
-    "matchups", "pbp", "combine",
+    "matchups", "pbp", "combine", "pt_shots", "pt_passes",
 ]
 
 
@@ -84,6 +111,18 @@ def _static_fetch(fn):
     def fetch():
         return {"data": fn()}
     return fetch
+
+
+def pt_shot_filters() -> list:
+    """(params, nba_api kwargs) for the total, every single bucket, and
+    defender distance crossed with every other bucket."""
+    dist_param, dist_kwarg, distances = PT_SHOT_DISTANCE
+    by_distance = [({dist_param: d}, {dist_kwarg: d}) for d in distances]
+    by_context = [({param: b}, {kwarg: b})
+                  for param, kwarg, buckets in PT_SHOT_CONTEXTS for b in buckets]
+    crossed = [({**dp, **cp}, {**dk, **ck})
+               for dp, dk in by_distance for cp, ck in by_context]
+    return [({}, {})] + by_distance + by_context + crossed
 
 
 def expand_group(group: str, cfg: dict):
@@ -145,7 +184,7 @@ def expand_group(group: str, cfg: dict):
 
     elif group == "shot_charts":
         for s in seasons:
-            for pid in _shot_chart_player_ids(s, cfg):
+            for pid in _season_player_ids(s, cfg, group):
                 params = {"Season": s, "PlayerID": pid, "ContextMeasure": "FGA",
                           "SeasonType": REGULAR_SEASON}
                 yield Spec(s, group, "ShotChartDetail", params,
@@ -243,6 +282,29 @@ def expand_group(group: str, cfg: dict):
                        _endpoint_fetch(draftcombinestats.DraftCombineStats,
                                        league_id="00", season_all_time=s))
 
+    elif group == "pt_shots":
+        for s in seasons:
+            for filter_params, filter_kwargs in pt_shot_filters():
+                params = {"Season": s, "PerMode": "Totals",
+                          "SeasonType": REGULAR_SEASON, **filter_params}
+                yield Spec(s, group, "LeagueDashPlayerPtShot", params,
+                           _endpoint_fetch(leaguedashplayerptshot.LeagueDashPlayerPtShot,
+                                           season=s, per_mode_simple="Totals",
+                                           season_type_all_star=REGULAR_SEASON,
+                                           **filter_kwargs))
+
+    elif group == "pt_passes":
+        # team_id=0 returns every team the player appeared for, split by team.
+        for s in seasons:
+            for pid in _season_player_ids(s, cfg, group):
+                params = {"Season": s, "PlayerID": pid, "PerMode": "Totals",
+                          "SeasonType": REGULAR_SEASON}
+                yield Spec(s, group, "PlayerDashPtPass", params,
+                           _endpoint_fetch(playerdashptpass.PlayerDashPtPass,
+                                           team_id=0, player_id=pid, season=s,
+                                           per_mode_simple="Totals",
+                                           season_type_all_star=REGULAR_SEASON))
+
     else:
         raise ValueError(f"Unknown endpoint group in manifest: {group!r}")
 
@@ -251,8 +313,8 @@ class MissingPrerequisite(Exception):
     """A dynamic group's source raw file has not been harvested yet."""
 
 
-def _shot_chart_player_ids(season: str, cfg: dict) -> list:
-    """Player list for shot_charts: manifest override, else everyone who
+def _season_player_ids(season: str, cfg: dict, group: str) -> list:
+    """Player list for per-player groups: manifest override, else everyone who
     appeared in the season's Base/Totals leaguedashplayerstats raw file."""
     if cfg.get("player_ids"):
         return list(cfg["player_ids"])
@@ -260,7 +322,7 @@ def _shot_chart_player_ids(season: str, cfg: dict) -> list:
               "SeasonType": REGULAR_SEASON}
     if not cache.is_cached(season, "box_advanced", params):
         raise MissingPrerequisite(
-            f"shot_charts for {season} needs box_advanced (Base/Totals) harvested first; "
+            f"{group} for {season} needs box_advanced (Base/Totals) harvested first; "
             "include box_advanced for this season in the manifest")
     raw = cache.load_raw(season, "box_advanced", params)
     rs = raw["response"]["resultSets"][0]
