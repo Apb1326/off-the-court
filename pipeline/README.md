@@ -83,32 +83,34 @@ seasons ≈ 3,700). At ~1.1s/request that's **6,500+ requests ≈ 2–3 hours**,
 dominated by pbp + shot_charts. It is safe to kill and resume at any point;
 you can also harvest in slices with `--limit`.
 
-### S4 touch data (separate manifest)
+### S4 touch data
 
-```sh
-pipeline/.venv/bin/python pipeline/harvest.py --manifest pipeline/manifests/touch.json
-```
-
-About 2,000 requests for 2023-24 to 2025-26, resumable like the full harvest.
-It needs `box_advanced` cached first, because `pt_passes` reads its player list
-from there. Neither group is normalized yet, so `normalize.py` ignores both.
+Two groups in the default manifest, about 2,000 requests for 2023-24 to 2025-26.
+`pt_passes` needs `box_advanced` cached first, because it reads its player list
+from there.
 
 - `pt_shots` (90 calls per season): every player's shots by closest-defender
   distance, touch time, dribbles, shot clock and shot type, plus defender
-  distance crossed with each of the others.
+  distance crossed with each of the others. Normalized to
+  `shot_context/<season>.json`, one row per player.
 - `pt_passes` (one call per player per season): passes, assists and resulting
-  shots for each pair of teammates, in both directions.
+  shots for each pair of teammates, in both directions. Normalized to
+  `pass_pairs/<season>.json` from the passes-made side, one row per team, passer
+  and receiver.
 
 ### 2015-16 event data (not from stats.nba.com)
 
 ```sh
 pipeline/.venv/bin/python pipeline/fetch_event_data.py
+pipeline/.venv/bin/python pipeline/summarize_event_data.py
 ```
 
 Downloads two checksum-pinned packages (about 535 MB) into the gitignored
 `data/external/`. They hold passes, touches, screens, matchups, switches and
 help for 631 games from 2015-16. The underlying data is the NBA's and the
-authors share it for research, so never commit the tables.
+authors share it for research, so never commit the tables. The second command
+reduces them to counts in `data/external/event_summary.json`, which
+`scripts/derive-touch-targets.ts` reads.
 
 Checked 2026-12-24 against our 2015-16 tracking files:
 
@@ -133,8 +135,8 @@ Every endpoint class and parameter was verified against the installed
 nba_api 1.11.4 (`pipeline/lib/endpoints.py`). Groups: `static`,
 `player_index`, `box_advanced`, `shot_locations`, `game_logs`, `shot_charts`,
 `synergy`, `tracking`, `pt_defend`, `hustle`, `lineups`, `matchups`, `pbp`,
-`combine`, plus `pt_shots` and `pt_passes` in `manifests/touch.json`. Season ranges differ per group because data availability differs —
-see `manifests/default.json`.
+`combine`, `pt_shots`, `pt_passes`. Season ranges differ per group because data
+availability differs — see `manifests/default.json`.
 
 Two deviations from the original coverage table, discovered against the live
 API and worth knowing about:

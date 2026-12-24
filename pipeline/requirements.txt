@@ -1,4 +1,5 @@
-# The only direct dependency is nba_api. It hard-requires pandas + numpy
+# duckdb is used only by summarize_event_data.py. The harvester's only direct
+# dependency is nba_api. It hard-requires pandas + numpy
 # (declared in its package metadata since 1.9.0), so they are pinned here as
 # transitive dependencies — our code never imports pandas (we use the
 # .get_dict() accessors, never .get_data_frames()). See pipeline/README.md.
