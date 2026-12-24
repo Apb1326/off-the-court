@@ -54,31 +54,33 @@ spelled out there and are the commonly published tracking definitions.
 | Front-court touches | 212.12 | 208.60 | 213.50 | 214.28 | ±8.00 | floor |
 | Drives | 47.76 | 48.24 | 47.05 | 47.99 | ±1.50 | floor |
 | Catch-and-shoot attempts | 27.60 | 26.61 | 28.04 | 28.15 | ±1.00 | floor |
-| Pull-up attempts | 22.28 | 21.94 | 22.58 | 22.33 | ±1.50 | floor |
 | Potential assists | 46.58 | 45.40 | 47.15 | 47.19 | ±1.50 | floor |
 | Steals off a bad pass | 4.98 | 4.71 | 5.10 | 5.14 | ±0.40 | floor |
-| Steals off a lost ball | 3.05 | 2.76 | 3.10 | 3.28 | ±0.40 | floor |
-| 6+ft, share of attempts (defender distance) | 24.6% | 24.2% | 25.2% | 24.4% | ±1.2 pts | floor |
+| 6+ft, share of threes (defender distance) | 49.3% | 52.3% | 48.3% | 47.6% | ±3.0 pts | floor |
 | Steals per 36, top 15 | 2.28 | 2.07 | 2.38 | 2.42 | ±0.22 | season |
+| Blocks per 36, top 15 | 2.55 | 2.66 | 2.45 | 2.53 | ±0.20 | floor |
 | Offensive rebounds per 36, top 15 | 4.84 | 4.50 | 4.89 | 5.15 | ±0.34 | season |
+| Assists per 36, top 15 | 9.12 | 9.07 | 9.20 | 9.08 | ±0.40 | floor |
 | Top scorer's share of team points | 20.4% | 21.0% | 20.4% | 19.8% | ±1.0 pts | floor |
+| Attempts per 36, top usage fifth minus bottom fifth | 9.33 | 9.32 | 9.46 | 9.21 | ±1.00 | floor |
 | And-one rate per made field goal | 5.6% | 5.8% | 5.4% | 5.7% | ±0.5 pts | floor |
 
 ## VALIDATION
 
 | Measure | Target | 2023-24 | 2024-25 | 2025-26 | Tolerance | Set by |
 |---|---|---|---|---|---|---|
+| Pull-up attempts | 22.28 | 21.94 | 22.58 | 22.33 | ±1.50 | floor |
 | Secondary assists | 3.49 | 3.44 | 3.46 | 3.57 | ±0.30 | floor |
+| Steals off a lost ball | 3.05 | 2.76 | 3.10 | 3.28 | ±0.40 | floor |
 | Drives ending in a pass | 37.9% | 37.7% | 38.2% | 37.8% | ±2.0 pts | floor |
 | 0-2ft, eFG% (defender distance) | 49.0% | 47.2% | 49.5% | 49.8% | ±1.7 pts | season |
 | 6+ft, eFG% (defender distance) | 59.2% | 59.6% | 59.1% | 58.8% | ±1.5 pts | floor |
 | <2s, share of attempts (touch time) | 54.8% | 52.1% | 56.5% | 55.7% | ±2.7 pts | season |
 | 0, share of attempts (dribbles before the shot) | 47.5% | 45.2% | 49.2% | 48.1% | ±2.3 pts | season |
-| Blocks per 36, top 15 | 2.55 | 2.66 | 2.45 | 2.53 | ±0.20 | floor |
+| 6+ft, share of twos (defender distance) | 7.2% | 5.8% | 8.1% | 7.7% | ±1.5 pts | floor |
+| Under 7 seconds, share of attempts | 18.1% | 18.8% | 18.0% | 17.3% | ±1.5 pts | floor |
 | Defensive rebounds per 36, top 15 | 9.71 | 9.66 | 9.89 | 9.59 | ±0.40 | floor |
-| Assists per 36, top 15 | 9.12 | 9.07 | 9.20 | 9.08 | ±0.40 | floor |
 | Team steal leader's share of team steals | 17.0% | 17.6% | 16.8% | 16.6% | ±1.5 pts | floor |
-| Attempts per 36, top usage fifth minus bottom fifth | 9.33 | 9.32 | 9.46 | 9.21 | ±1.00 | floor |
 | Correlation of usage with attempts per minute | 0.93 | 0.93 | 0.94 | 0.92 | ±0.05 | floor |
 | Share of a passer's passes to their most frequent receiver | 23.8% | 24.8% | 23.6% | 22.9% | ±2.0 pts | floor |
 | Defensive rebounds, PG | 3.77 | 3.76 | 3.77 | 3.79 | ±0.30 | floor |
@@ -98,14 +100,14 @@ spelled out there and are the commonly published tracking definitions.
 | Turnovers on drives | 3.09 | 3.07 | 3.09 | 3.11 | INFORMATIONAL |
 | Fouls drawn on drives | 3.46 | 3.37 | 3.38 | 3.62 | INFORMATIONAL |
 | Catch-and-shoot attempts | 27.60 | 26.61 | 28.04 | 28.15 | ENFORCED |
-| Pull-up attempts | 22.28 | 21.94 | 22.58 | 22.33 | ENFORCED |
+| Pull-up attempts | 22.28 | 21.94 | 22.58 | 22.33 | VALIDATION |
 | Paint touches | 21.96 | 21.30 | 22.38 | 22.19 | INFORMATIONAL |
 | Post touches | 4.36 | 4.71 | 4.36 | 4.02 | INFORMATIONAL |
 | Elbow touches | 9.92 | 10.01 | 10.33 | 9.41 | INFORMATIONAL |
 | Potential assists | 46.58 | 45.40 | 47.15 | 47.19 | ENFORCED |
 | Secondary assists | 3.49 | 3.44 | 3.46 | 3.57 | VALIDATION |
 | Steals off a bad pass | 4.98 | 4.71 | 5.10 | 5.14 | ENFORCED |
-| Steals off a lost ball | 3.05 | 2.76 | 3.10 | 3.28 | ENFORCED |
+| Steals off a lost ball | 3.05 | 2.76 | 3.10 | 3.28 | VALIDATION |
 
 ### Per touch and per drive
 
@@ -124,13 +126,13 @@ spelled out there and are the commonly published tracking definitions.
 | 0-2ft, share of attempts | 11.6% | 10.0% | 12.3% | 12.3% | INFORMATIONAL |
 | 2-4ft, share of attempts | 35.6% | 38.0% | 34.0% | 34.9% | INFORMATIONAL |
 | 4-6ft, share of attempts | 28.3% | 27.8% | 28.5% | 28.4% | INFORMATIONAL |
-| 6+ft, share of attempts | 24.6% | 24.2% | 25.2% | 24.4% | ENFORCED |
+| 6+ft, share of attempts | 24.6% | 24.2% | 25.2% | 24.4% | INFORMATIONAL |
 | 0-2ft, eFG% | 49.0% | 47.2% | 49.5% | 49.8% | VALIDATION |
 | 2-4ft, eFG% | 53.4% | 53.5% | 53.0% | 53.8% | INFORMATIONAL |
 | 4-6ft, eFG% | 54.7% | 54.6% | 54.7% | 54.8% | INFORMATIONAL |
 | 6+ft, eFG% | 59.2% | 59.6% | 59.1% | 58.8% | VALIDATION |
-| 6+ft, share of threes | 49.3% | 52.3% | 48.3% | 47.6% | INFORMATIONAL |
-| 6+ft, share of twos | 7.2% | 5.8% | 8.1% | 7.7% | INFORMATIONAL |
+| 6+ft, share of threes | 49.3% | 52.3% | 48.3% | 47.6% | ENFORCED |
+| 6+ft, share of twos | 7.2% | 5.8% | 8.1% | 7.7% | VALIDATION |
 
 ### Shot context: touch time
 
@@ -174,7 +176,7 @@ spelled out there and are the commonly published tracking definitions.
 | 15-7, eFG% | 54.6% | 54.9% | 54.3% | 54.6% | INFORMATIONAL |
 | 7-4, eFG% | 51.0% | 51.5% | 50.9% | 50.5% | INFORMATIONAL |
 | 4-0, eFG% | 43.1% | 43.0% | 42.3% | 43.9% | INFORMATIONAL |
-| Under 7 seconds, share of attempts | 18.1% | 18.8% | 18.0% | 17.3% | INFORMATIONAL |
+| Under 7 seconds, share of attempts | 18.1% | 18.8% | 18.0% | 17.3% | VALIDATION |
 
 ### Shot context: short midrange
 
@@ -232,10 +234,10 @@ spelled out there and are the commonly published tracking definitions.
 | Measure | Pooled | 2023-24 | 2024-25 | 2025-26 | Tier |
 |---|---|---|---|---|---|
 | Steals per 36, top 15 | 2.28 | 2.07 | 2.38 | 2.42 | ENFORCED |
-| Blocks per 36, top 15 | 2.55 | 2.66 | 2.45 | 2.53 | VALIDATION |
+| Blocks per 36, top 15 | 2.55 | 2.66 | 2.45 | 2.53 | ENFORCED |
 | Offensive rebounds per 36, top 15 | 4.84 | 4.50 | 4.89 | 5.15 | ENFORCED |
 | Defensive rebounds per 36, top 15 | 9.71 | 9.66 | 9.89 | 9.59 | VALIDATION |
-| Assists per 36, top 15 | 9.12 | 9.07 | 9.20 | 9.08 | VALIDATION |
+| Assists per 36, top 15 | 9.12 | 9.07 | 9.20 | 9.08 | ENFORCED |
 | Team steal leader's share of team steals | 17.0% | 17.6% | 16.8% | 16.6% | VALIDATION |
 | Top scorer's share of team points | 20.4% | 21.0% | 20.4% | 19.8% | ENFORCED |
 | Attempts per 36, usage fifth 1 of 5 | 9.12 | 9.18 | 9.18 | 9.00 | INFORMATIONAL |
@@ -243,7 +245,7 @@ spelled out there and are the commonly published tracking definitions.
 | Attempts per 36, usage fifth 3 of 5 | 13.01 | 13.09 | 12.83 | 13.12 | INFORMATIONAL |
 | Attempts per 36, usage fifth 4 of 5 | 15.15 | 15.28 | 14.99 | 15.17 | INFORMATIONAL |
 | Attempts per 36, usage fifth 5 of 5 | 18.46 | 18.50 | 18.65 | 18.21 | INFORMATIONAL |
-| Attempts per 36, top usage fifth minus bottom fifth | 9.33 | 9.32 | 9.46 | 9.21 | VALIDATION |
+| Attempts per 36, top usage fifth minus bottom fifth | 9.33 | 9.32 | 9.46 | 9.21 | ENFORCED |
 | Correlation of usage with attempts per minute | 0.93 | 0.93 | 0.94 | 0.92 | VALIDATION |
 | Share of a passer's passes to their most frequent receiver | 23.8% | 24.8% | 23.6% | 22.9% | VALIDATION |
 

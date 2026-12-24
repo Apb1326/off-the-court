@@ -5,8 +5,9 @@
  * 2015-16 event summary (pipeline/summarize_event_data.py). Pure function of
  * that data: no RNG, no timestamps, every rate from summed counts.
  *
- * Tiers and tolerance floors below were fixed before the engine was measured
- * (scripts/measure-touch-baseline.ts, committed separately).
+ * Tiers and floors are fixed before any engine tuning. The first version predates
+ * the engine baseline (scripts/measure-touch-baseline.ts); the review changes to
+ * it do not. docs/PROJECT_STATUS.md lists them.
  *
  * Run: node --import tsx scripts/derive-touch-targets.ts [--check]
  */
@@ -193,21 +194,26 @@ const VOLUME: [key: string, label: string, source: string][] = [
   ['secondaryAst', 'Secondary assists', 'passing.secondaryAst'],
 ];
 
-/** Fixed before measuring the engine. Anything absent here is INFORMATIONAL. */
+/** Fixed before tuning. Anything absent here is INFORMATIONAL. */
 const TIERS: Record<string, { tier: 'ENFORCED' | 'VALIDATION'; floor: number }> = {
   'volume.frontCourtTouches': { tier: 'ENFORCED', floor: 8 },
   'volume.drives': { tier: 'ENFORCED', floor: 1.5 },
   'volume.catchShootFga': { tier: 'ENFORCED', floor: 1 },
-  'volume.pullUpFga': { tier: 'ENFORCED', floor: 1.5 },
   'volume.potentialAst': { tier: 'ENFORCED', floor: 1.5 },
   'steals.badPass': { tier: 'ENFORCED', floor: 0.4 },
-  'steals.lostBall': { tier: 'ENFORCED', floor: 0.4 },
-  'share.defenderDistance.6+ft': { tier: 'ENFORCED', floor: 0.012 },
+  'open.threes': { tier: 'ENFORCED', floor: 0.03 },
   'andOneRate': { tier: 'ENFORCED', floor: 0.005 },
   'top.stl': { tier: 'ENFORCED', floor: 0.15 },
   'top.oreb': { tier: 'ENFORCED', floor: 0.3 },
+  'top.blk': { tier: 'ENFORCED', floor: 0.2 },
+  'top.ast': { tier: 'ENFORCED', floor: 0.4 },
+  'usage.gap': { tier: 'ENFORCED', floor: 1 },
   'team.scorerShare': { tier: 'ENFORCED', floor: 0.01 },
 
+  'volume.pullUpFga': { tier: 'VALIDATION', floor: 1.5 },
+  'steals.lostBall': { tier: 'VALIDATION', floor: 0.4 },
+  'open.twos': { tier: 'VALIDATION', floor: 0.015 },
+  'clock.late': { tier: 'VALIDATION', floor: 0.015 },
   'volume.secondaryAst': { tier: 'VALIDATION', floor: 0.3 },
   'drive.passShare': { tier: 'VALIDATION', floor: 0.02 },
   'pass.topReceiverShare': { tier: 'VALIDATION', floor: 0.02 },
@@ -215,12 +221,9 @@ const TIERS: Record<string, { tier: 'ENFORCED' | 'VALIDATION'; floor: number }> 
   'share.dribbles.0': { tier: 'VALIDATION', floor: 0.015 },
   'efg.defenderDistance.0-2ft': { tier: 'VALIDATION', floor: 0.015 },
   'efg.defenderDistance.6+ft': { tier: 'VALIDATION', floor: 0.015 },
-  'top.blk': { tier: 'VALIDATION', floor: 0.2 },
   'top.dreb': { tier: 'VALIDATION', floor: 0.4 },
-  'top.ast': { tier: 'VALIDATION', floor: 0.4 },
   'pos.PG.dreb': { tier: 'VALIDATION', floor: 0.3 },
   'team.stealShare': { tier: 'VALIDATION', floor: 0.015 },
-  'usage.gap': { tier: 'VALIDATION', floor: 1 },
   'usage.correlation': { tier: 'VALIDATION', floor: 0.05 },
 };
 

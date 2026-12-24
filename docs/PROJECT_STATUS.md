@@ -52,41 +52,59 @@ and defense A/B pass; profile (PASS 32/32) and calibrate stdout reproduce both h
 
 Adds two normalized contracts (`shot_context`, `pass_pairs`), the generated report
 `docs/TOUCH_TARGETS.md`, and a read-only engine baseline. No engine, rating, existing
-target or tolerance changed. Tiers and tolerances were committed (`efc09bc`) before the
-engine was measured.
+target or tolerance changed.
 
 | Check | Result |
 |---|---|
-| `docs/TOUCH_TARGETS.md` | SHA-256 `b1ca576d5ea62dfe7c6099286f24669bbbe5dc962efc0db0f78c517a7a73365e`; `--check` OK |
+| `docs/TOUCH_TARGETS.md` | SHA-256 `0ae10efe6b4dc431d07d3fef90ca358ecae5e7dcdfe6115736785a420d6c499c`; `--check` OK |
 | profile / calibrate stdout | PASS 32/32 / exit 0; both hashes above unchanged |
 | `normalize.py`, run twice | second run changes nothing; all 3,856 earlier contract files byte-identical, only `manifest.json` differs |
 | `validate-nba-data` | 217 passed, 0 failed, 80 skipped |
 | typecheck, `build-league --check`, every derivation and lineup `--check`, determinism, spacing A/B, defense A/B | PASS |
 | baseline script, seed 2026 run twice | identical output |
 
-Current engine against the new targets, seeds 2026, 7, 42 and 123. Eight of the twelve
-ENFORCED measures need touches, openness or steal causes the engine does not emit yet.
+**When the targets were fixed.** The first tiers and tolerances were committed (`efc09bc`)
+before the engine was measured. Two independent reviews then found errors, so the list
+changed after the baseline was known and before any tuning:
+
+- Corrected: the front-court touch definition, leader shares (now over games the leader
+  played), the usage input (no longer the same season's own rate), the half-court pass
+  share (60%, was 53%), the assist error rates, and the pull-up tolerance (±1.5, was ±1.0,
+  because two NBA sources differ by about 1.3).
+- Promoted to ENFORCED: the usage gap, and top-15 blocks and assists.
+- Moved to VALIDATION: pull-ups, and lost-ball steals (bad-pass steals plus the existing
+  steals target already fix them).
+- Replaced: wide-open share of all shots, by wide-open share of threes (ENFORCED) and of
+  twos (VALIDATION). Late-clock share of attempts was added as VALIDATION.
+
+Current engine against the targets it can already be measured on, seeds 2026, 7, 42 and 123.
+The other six of the thirteen ENFORCED measures need events the engine does not emit yet.
 
 | Measure | Tier | Target | Engine |
 |---|---|---:|---:|
 | Steals per 36, top 15 | ENFORCED | 2.28 ± 0.22 | 7.28–7.40 |
 | Offensive rebounds per 36, top 15 | ENFORCED | 4.84 ± 0.34 | 3.64–3.81 |
-| Top scorer's share of team points | ENFORCED | 17.6% ± 1.0 | 17.0–17.1% |
+| Blocks per 36, top 15 | ENFORCED | 2.55 ± 0.20 | 1.15–1.25 |
+| Assists per 36, top 15 | ENFORCED | 9.12 ± 0.40 | 7.23–7.40 |
+| Attempts per 36, top usage fifth minus bottom | ENFORCED | 9.33 ± 1.00 | 1.59–1.82 |
+| Top scorer's share of team points | ENFORCED | 20.4% ± 1.0 | 17.0–17.1% |
 | And-one rate per made field goal | ENFORCED | 5.6% ± 0.5 | 13.7–13.8% |
-| Usage against attempts per minute, correlation | VALIDATION | 0.97 ± 0.03 | 0.17–0.20 |
-| Blocks per 36, top 15 | VALIDATION | 2.55 ± 0.20 | 1.15–1.25 |
+| Usage against attempts per minute, correlation | VALIDATION | 0.93 ± 0.05 | 0.17–0.20 |
 | Defensive rebounds per 36, top 15 | VALIDATION | 9.71 ± 0.40 | 10.02–10.15 |
-| Assists per 36, top 15 | VALIDATION | 9.12 ± 0.40 | 7.23–7.40 |
-| Team steal leader's share of steals | VALIDATION | 15.0% ± 1.5 | 47.5–48.5% |
+| Team steal leader's share of steals | VALIDATION | 17.0% ± 1.5 | 47.5–48.5% |
 | Defensive rebounds per 36, point guards | VALIDATION | 3.77 ± 0.30 | 2.42–2.47 |
+
+The engine's players also do not match their real selves well. Per-36 correlation with
+2025-26 is 0.27–0.30 for attempts and 0.32–0.35 for assists; one real season predicts the
+next at 0.84 and 0.90. The baseline script prints this for all six stats.
 
 Today's engine averages 0.93 passes per shot possession, capped at two. The 2015-16
 half-court average is 2.09 detected, about 2.3 after correcting for missed passes.
 
-**New finding: usage hardly affects who shoots.** The baseline script also groups the 217
-players with 1,000 minutes in both the engine and 2025-26 by stored usage (seed 2026). The top usage fifth takes 13.8 attempts per 36 in the engine and 18.7 in
-reality; the bottom fifth takes 12.4 and 9.0. The top scorer's share still lands on
-target, so that measure alone does not catch it. S4.6 owns usage.
+**New finding: usage hardly affects who shoots.** The player who starts a play is chosen by
+usage, but 63% of shots come after a pass, and the receiver is chosen by `openManWeight`
+(`src/engine/spacing.ts`), which ignores usage. The current ball-handler is excluded, so
+stars give shots away. S4.3 and S4.6 own the repair.
 
 ### F2 playoffs acceptance repair (accepted and merged)
 
