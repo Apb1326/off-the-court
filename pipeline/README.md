@@ -99,6 +99,28 @@ from there. Neither group is normalized yet, so `normalize.py` ignores both.
 - `pt_passes` (one call per player per season): passes, assists and resulting
   shots for each pair of teammates, in both directions.
 
+### 2015-16 event data (not from stats.nba.com)
+
+```sh
+pipeline/.venv/bin/python pipeline/fetch_event_data.py
+```
+
+Downloads two checksum-pinned packages (about 535 MB) into the gitignored
+`data/external/`. They hold passes, touches, screens, matchups, switches and
+help for 631 games from 2015-16. The underlying data is the NBA's and the
+authors share it for research, so never commit the tables.
+
+Checked 2026-12-24 against our 2015-16 tracking files:
+
+- Player passes per game correlate at 0.97 with official counts, about 8% low.
+  Touches correlate at 0.96, about 12% high.
+- On assisted baskets, the last detected passer is the credited assister 86% of
+  the time.
+- Help events are weak. The authors confirmed 12 of 48 on video. Use them for
+  patterns, never as rates.
+- It is 2015-16 basketball. Take order and timing from it, and levels from the
+  current seasons.
+
 ### Rate limiting
 
 0.9s between requests + 0–0.4s jitter (configurable per manifest via
