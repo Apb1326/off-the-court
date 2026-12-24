@@ -1,6 +1,6 @@
 # Off the Court — Master Roadmap
 
-> **Status:** living master plan, **revision 8 + S3 execution-plan addendum (2026-07-15), S3.b2 partial-scope acceptance (2026-07-21)**. Save schema **v8**; transactions **Phases 1–5b implemented**; Stage 1 accepted; F1 done; **S2a through S2d landed**; **F2 accepted and merged 2026-07-15**; **S3.a accepted 2026-07-15**; **S3.b1 accepted 2026-07-18**; and **partial S3.b2 accepted 2026-07-21** with derived rim, short-midrange, and shared-3PT influence plus the separately named perimeter-only long-midrange legacy fallback (evidence in `docs/PROJECT_STATUS.md`). The NBA-derived pool/selector/diets remain the sole production path; **S3.c1 is the next simulation unit and F3 is the next independent franchise unit**. Every claim below was verified against source or execution — where documents disagreed, the code won (§1.4).
+> **Status:** living master plan, **revision 8 + S3 execution-plan addendum (2026-07-15), S3.b2 partial-scope acceptance (2026-07-21)**. Save schema **v8**; transactions **Phases 1–5b implemented**; Stage 1 accepted; F1 done; **S2a through S2d landed**; **F2 accepted and merged 2026-07-15**; **S3.a accepted 2026-07-15**; **S3.b1 accepted 2026-07-18**; and **partial S3.b2 accepted 2026-07-21** with derived rim, short-midrange, and shared-3PT influence plus the separately named perimeter-only long-midrange legacy fallback (evidence in `docs/PROJECT_STATUS.md`). The NBA-derived pool/selector/diets remain the sole production path; **Checkpoint A closed Stage 3 on 2026-12-24, and S4 — the touch-by-touch possession engine (§4.4) — is the active track; F3 and later work pause until its cutover**. Every claim below was verified against source or execution — where documents disagreed, the code won (§1.4).
 >
 > **Revision history:** the per-revision change logs (revisions 2–8) were moved verbatim to `docs/ROADMAP_HISTORY.md` on 2026-07-11 — background reading, not required for executing a phase. Phase statuses and outcome records below remain current and grounded; the §-numbered structure is stable and cross-referenced from other docs.
 >
@@ -130,7 +130,7 @@ Consequence at the time: **Stage 1 was implemented but not accepted.** Under `AG
 
 ### 3.1 Tracks
 
-- **Track S — Simulation & data** (§4): the pipeline-driven engine overhaul. Stage 1 (implemented and accepted; **S1-R repair landed**) → Stage 2 (**complete 2026-07-14**: S2a through S2d landed; the NBA-derived pool/selector/diets are the sole production path) → Stage 3 (mechanics enabled by richer data; now unblocked). Strictly sequential within the track.
+- **Track S — Simulation & data** (§4): the pipeline-driven engine overhaul. Stage 1 (implemented and accepted; **S1-R repair landed**) → Stage 2 (**complete 2026-07-14**: S2a through S2d landed; the NBA-derived pool/selector/diets are the sole production path) → Stage 3 (**closed 2026-12-24** at Checkpoint A) → **S4, the touch-by-touch possession engine (active; §4.4)**. Strictly sequential within the track.
 - **Track F — Franchise cycle** (§5): F1 team selection → F2 playoffs → F3 multi-season seam (offseason v1, now including rotation normalization) → F4 development & aging v1 → F5 in-season transaction integration. F1 and F2 are independent of Track S; F4 wants Stage 2's real pool and Stage 0's longitudinal data.
 - **Track T — GM & transactions** (§6): 5c harness → 6 trade AI → 7 ecosystem → 7.5 RFA → 8 draft — with amendments recorded here. Track T's authoritative acceptance instrument (the 5c harness) depends on Track F's season-cycle seam **and on F5's in-season integration**.
 - **Track U — presentation & UX** (§7): runs alongside; U1 (GM UI v1 + scouting fog-of-war) is pinned to Phase 7.
@@ -151,7 +151,8 @@ Sim-engine quality before GM features; saves before transactions (done); team se
 | 2b | **S2c1 — candidate tendencies + evaluation seam** | S | **Implemented.** Candidate-only real usage/play-type/shot-mix derivation, coverage contract, and read-only informational profiling seam landed; candidate remains inactive. **S2c1-R complete:** candidate selection now consumes possession-level tendencies through an explicit candidate-only configuration, with terminal bands passing on seeds 2026, 7, and 42; active default remains byte-identical. |
 | 2c | **S2c2 — assist decision + compensation unwind** | S | **Implemented.** Candidate-only scorekeeper proxy and locked real diets; decision/report in `docs/S2C2_*`. |
 | 2d | **S2d — activation, re-baseline, legacy retirement** ✅ 2026-07-14 | S | Done. Promoted the real diets into the sole table, retired the shaded table + legacy selector + BDL/seed paths, re-derived baselines, re-passed profile 32/32; promotion manifest + activation-context gate anchor gated runs. |
-| 3 | **F2 — playoffs** ✅ merged 2026-07-15 ∥ **S3 — Stage 3 mechanics (first tranche)** | F / S | **F2 accepted and merged; S3.a, S3.b1, and partial S3.b2 accepted. S3.c1 is next.** Continue landing one unit at a time on main; F2 makes the championship metric real before the 5c baseline. |
+| 3 | **F2 — playoffs** ✅ merged 2026-07-15 ∥ **S3 — Stage 3 mechanics (first tranche)** | F / S | **F2 accepted and merged; S3.a, S3.b1, and partial S3.b2 accepted; S3.c1 deferred; Stage 3 closed at Checkpoint A (2026-12-24).** F2 makes the championship metric real before the 5c baseline. |
+| 3b | **S4 — touch-by-touch possession engine** | S | **Active.** Nine gated phases, S4.0–S4.8 (§4.4; contract in `docs/TOUCH_ENGINE_PLAN.md`). Maintainer decision 2026-12-24: waves 4 and later pause until the S4.8 cutover, so the engine and the season layer never change at once. |
 | 4 | **F3 — multi-season seam (offseason v1) + rotation normalization** | F | Wires `processContractRollover` into a pure season→season advance — now including the shared deterministic rotation-repair primitive (§5.3), because rollover/autofill themselves mutate rosters. The 5c harness drives *this* seam — never a private fork of it. |
 | 5 | **F4a–c — curves, development, retirement/continuity** | F | Three ordered execution units (§5.4): empirical curve artifact; development and evolved-pool profiling; then retirement, replacement generation, and dynamic baselines. Retirement uses the F3 rotation primitive. Before the authoritative 5c baseline. |
 | 6 | **F5 — in-season transaction integration** | F | Ahead of the harness. Reuses the F3 rotation primitive for in-season mutations; adds stat stints and live-deadline wiring — the parts genuinely in-season-specific. |
@@ -178,6 +179,7 @@ Every tuned artifact has upstream dependencies. When a phase in the left column 
 | **S1** *(implemented + accepted)* | ● done (targets derived + transcribed) | ✅ **PASSING** (margin repaired by S1-R) | ○ (report deltas) | ○ | ○ (green in local run) | ✅ (0.781 nit settled at S2d — §1.3.11) | n/a yet | n/a yet |
 | **S1-R** *(done — PRs #20/#21)* | ○ unchanged (no target edits — §4.1a) | ● **PASS achieved** (32/32, exit 0) | ○ (deltas reported: margin 15.7→12.4, SD 14.1→12.9) | ○ (checked) | ● re-run — green | ○ | n/a yet | n/a yet |
 | **S2** (new pool) | ○ (targets unchanged unless the era window moves) | ● (must re-pass; includes the §1.3.3 unwind) | ○ (report deltas) | ● | ● (re-verify signed effect + magnitude) | ● (round-trip re-asserted; settle the nit) | n/a yet | n/a yet |
+| **S4** (touch engine; at cutover) | ○ existing targets unchanged; S4.1 adds touch-level and player-level targets | ● (32/32 on four seeds at S4.7) | ○ (report deltas) | ● | ● (re-verify signed effect + magnitude) | ○ (FT path kept) | n/a yet | n/a yet |
 | **F4a–c** (development; dynamic baselines; replacement generation) | ○ | ● (year 1 byte-identical; evolved pools at years 3/5/10 must PASS) | ○ (year 1 unchanged; evolved-pool deltas reported) | ● (per-season deterministic snapshot; constants remain the season-1 anchor) | ● on evolved pools | ○ | ● (capture *after* F4c) | n/a yet |
 | **F2 / F3 / F5** (cycle plumbing) | ○ unchanged | ○ unchanged (any diff is a bug) | ○ unchanged | ○ | ○ | ○ | — | — |
 | **T-6 / T-7** (trades on) | ○ unchanged | ○ unchanged | ○ unchanged | ○ | ○ | ○ | consumed (compared against) | ● (this is the phase) |
@@ -409,11 +411,25 @@ Its disposition is one of three, recorded here for review and never chosen silen
 
 Once S3.c1 is **resolved either way** — an accepted implementation, or a formally recorded defer/retire disposition backed by its feasibility evidence — run a read-only checkpoint using `docs/prompts/S3_CHECKPOINT_A_REVIEW_PROMPT.md`. Replacing the S3.c1 prompt does not by itself resolve the unit or trigger this checkpoint.
 
-**Checkpoint A is now due (2026-08-04).** S3.c1 resolved via the deferred disposition recorded above, so the first tranche is closed: S3.a, S3.b1 and partial S3.b2 landed as accepted mechanics, and S3.c1 returned evidence-backed defer. Checkpoint A is the next S-track action; it should weigh the S3.c1 FGA-headroom finding when ranking the remaining menu, since any mechanic that consumes shot volume inherits the same constraint. Compare the accepted S3.a baseline, each mechanic's profile/calibrate deltas, the informational texture rows, and the active source. Update this roadmap with one disposition per remaining unit: **authorize next**, **defer with evidence**, or **retire as unnecessary**. Do not create or execute later implementation prompts before this checkpoint authorizes them.
+**Checkpoint A came due 2026-08-04 and ran 2026-12-24 (outcome below).** S3.c1 resolved via the deferred disposition recorded above, so the first tranche is closed: S3.a, S3.b1 and partial S3.b2 landed as accepted mechanics, and S3.c1 returned evidence-backed defer. The review was instructed to weigh the S3.c1 FGA-headroom finding when ranking the remaining menu, since any mechanic that consumes shot volume inherits the same constraint. Compare the accepted S3.a baseline, each mechanic's profile/calibrate deltas, the informational texture rows, and the active source. Update this roadmap with one disposition per remaining unit: **authorize next**, **defer with evidence**, or **retire as unnecessary**. Do not create or execute later implementation prompts before this checkpoint authorizes them.
 
-#### Wave S3-3 — provisional menu, authorization required
+**Checkpoint A outcome — Stage 3 closed (2026-12-24).** The review ran read-only on `main` at `a60cebd`. Every precondition gate passed, and the profile, calibrate and S3.b1 hashes matched the accepted record (`docs/PROJECT_STATUS.md`). Dispositions:
 
-The order below is expected-value order, not a commitment that every item ships.
+| Unit | Disposition | Why | Where it goes |
+|---|---|---|---|
+| S3.c2 contest levels | **Defer** | One real contested-shot rate cannot identify a four-level distribution. Reopen with closest-defender distance data. | S4.4 |
+| S3.c3 deflections | **Defer** | No link from deflections to turnovers; raising pass risk also consumes shot volume beyond the FGA budget. | S4.4 |
+| S3.d drives and touches | **Defer** | Drives project onto existing tendencies, but no measure of advantage creation exists to test against. | S4.3–S4.4 |
+| S3.e rebounder selection | **Authorized as the one eligible unit, then superseded by S4** | One selector serves both ends, so credit is skewed in opposite directions. The repair is neutral on shot volume. | S4.5 |
+| S3.f screeners | **Retire as a standalone unit** | The current engine has no screener, and visible credit would need a persisted-shape change. | Screens are an action in S4.5 |
+
+The review also found a gap outside the menu: both turnover paths credit every steal to the lineup's best ball hawk. It moves to S4.4.
+
+The maintainer then chose the touch-by-touch rebuild over any single Stage 3 unit. **No Wave S3-3 item may be built on its own.** The menu below is kept as the historical record.
+
+#### Wave S3-3 — provisional menu (closed 2026-12-24; historical record)
+
+The order below was expected-value order, not a commitment that every item ships.
 
 **S3.c2 — contest-level distributions.** Candidate source: `hustle.contestedShots`, 2pt/3pt splits, and `tracking.defense`. Scope is the existing contest-level distribution only. It may not also change steal pressure or foul conditioning.
 
@@ -442,6 +458,21 @@ The order below is expected-value order, not a commitment that every item ships.
 #### Stage exit
 
 S3 is complete only when S3.a and every authorized mechanics unit have landed sequentially, every remaining candidate has an explicit evidence-backed defer/retire disposition, S3.g remains closed or has a separately approved decision record, and the final activated-pool profile is green. No item is considered complete merely because its code exists; its profile, determinism, A/B, lineup-regression, and documentation gates must all be accepted.
+
+**Met 2026-12-24:** every authorized unit landed or was superseded by maintainer decision, every other candidate has a recorded disposition, S3.g remains closed, and the profile is green.
+
+### 4.4 S4 — the touch-by-touch possession engine (active)
+
+**Goal:** simulate every touch, the way OOTP simulates every pitch. Each decision by the player with the ball is resolved against a specific defender, emits its own event, and sets up the next one.
+
+**Contract:** `docs/TOUCH_ENGINE_PLAN.md` holds the design, the four approved `AGENTS.md` exceptions, the targets, the phase gates and the stop conditions. This section owns only the sequence:
+
+S4.0 roadmap reset → S4.1 targets → S4.2 event stream → S4.3 core touch loop → S4.4 defense → S4.5 full playbook → S4.6 team effects → S4.7 calibration → S4.8 cutover.
+
+- S4.0–S4.2 land on `main`. S4.3–S4.7 land on one long-lived `touch-engine` branch, because `AGENTS.md` forbids a runtime engine switch. The existing engine stays the only production path until S4.8.
+- No other engine unit runs during S4, and F3 onward waits for the cutover.
+- Existing targets and tolerances do not change. S4.1 fixes the tiers and tolerances of new targets before any tuning (§9.9).
+- S4.3 ends with a maintainer review before S4.4 starts.
 
 ---
 

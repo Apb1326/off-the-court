@@ -1,6 +1,6 @@
 # Project status — verified snapshot
 
-> **Date:** 2026-07-21 · **Partial S3.b2 acceptance:** profile PASS 32/32, stdout SHA-256 `4d57f971ce39a8c6ef944828c710f31608223bfcb1f6319c6d0daee974a6c368` · **S3.b2 decision diagnostic:** `c147250bf80c745f700947f92f1585643d8d2cae6ea0fb00269cdd7b47cc448d` · **S3.b1 implementation:** `d574f93` · **Review fix:** `f313250` · **Finalized prompt:** `eaf120c` · **Merged F2 implementation:** `694886f` · **Accepted F2 repair:** `33e4926`, merged by `c8e4b46` · **Save schema:** v8 · **NBA data schema:** 3
+> **Date:** 2026-12-24 · **Active unit:** S4, the touch-by-touch engine · **Partial S3.b2 acceptance (current engine baseline):** profile PASS 32/32, stdout SHA-256 `4d57f971ce39a8c6ef944828c710f31608223bfcb1f6319c6d0daee974a6c368` · **S3.b2 decision diagnostic:** `c147250bf80c745f700947f92f1585643d8d2cae6ea0fb00269cdd7b47cc448d` · **S3.b1 implementation:** `d574f93` · **Review fix:** `f313250` · **Finalized prompt:** `eaf120c` · **Merged F2 implementation:** `694886f` · **Accepted F2 repair:** `33e4926`, merged by `c8e4b46` · **Save schema:** v8 · **NBA data schema:** 3
 >
 > This file answers "where is the project right now?" with executable evidence. It owns
 > **nothing else**: `AGENTS.md` (hard rules) > `docs/TRANSACTIONS_ROADMAP.md` (transaction
@@ -11,7 +11,41 @@
 > run changes the picture; correct stale entries with evidence rather than silently
 > rewriting them.
 
-## Verification evidence (through 2026-07-21)
+## Verification evidence (through 2026-12-24)
+
+### S3 Checkpoint A (2026-12-24, read-only on `main` at `a60cebd`)
+
+All twelve precondition commands in `docs/prompts/S3_CHECKPOINT_A_REVIEW_PROMPT.md`
+exited 0, with no drift from the accepted record:
+
+| Check | Result |
+|---|---|
+| profile stdout | PASS 32/32; unchanged SHA-256 `4d57f971ce39a8c6ef944828c710f31608223bfcb1f6319c6d0daee974a6c368` |
+| calibrate stdout | exit 0; unchanged SHA-256 `e19d83d8c1dc9c708f66b195fb76a453872ff99953a1aca56c139f047ced8087` |
+| focused S3.b1 harness stdout | unchanged SHA-256 `7a31a8827044ef5d84a269002b70f1fcb52937e963c0c9eb8e1f81dab89caa55` |
+| typecheck, `validate-nba-data`, `build-league --check`, `validate-lineups --check`, S3.b2 harness, S3.c1 `--check` | PASS |
+| determinism, spacing A/B, defense A/B | PASS |
+
+The review also compared player-level output with real 2023-24 to 2025-26 box scores
+(302 players, seed 2026). **These figures came from a scratch script that is not in the
+repository. They are motivation, not targets; S4.1 must re-derive them.**
+
+| Per 36 minutes | Engine | Real |
+|---|---:|---:|
+| Steals, top 15 players | 7.45 | 2.32 |
+| Offensive rebounds, top 15 players | 3.67 | 5.38 |
+| Defensive rebounds, point guards | 2.42 | 3.83 |
+| Defensive rebounds, centers | 9.13 | 7.97 |
+| Blocks, top 15 players | 1.22 | 2.60 |
+
+Team totals for steals, rebounds and blocks are on target, so the profile does not show
+these gaps. Dispositions are in `docs/ROADMAP.md` §4.3.
+
+### S4.0 roadmap reset (docs only)
+
+Adopts `docs/TOUCH_ENGINE_PLAN.md` and records the Checkpoint A dispositions. No engine,
+script, target, tolerance, data or `AGENTS.md` change. Typecheck, determinism, spacing A/B
+and defense A/B pass; profile (PASS 32/32) and calibrate stdout reproduce both hashes above.
 
 ### F2 playoffs acceptance repair (accepted and merged)
 
@@ -385,36 +419,23 @@ source and the runs above.
 
 | Track | Verified state | Next unit |
 |---|---|---|
-| **S — Simulation & data** | S1 accepted. S2a–S2c2 done, and **S2d landed (2026-07-14)**: the NBA-derived pool/selector/diets are the sole production path (legacy BDL ingest, seed-test, candidate seams, and the shaded/`_REAL` dual table all retired); baselines re-derived (`calibrate-spacing` now also derives versatility); the coupled retune re-passed the profile **32/32** on the activated pool; the promotion manifest + activation-context gate anchor every gated run; the predeclared 6.00 pp selector band held on all three seeds (4.28–4.55 pp — the earlier seed-7 failure was resolved by the selector/pass-rate retune, no band change); the spacing baseline is derived with the shared production finisher-selection weight (`primaryPlayerWeight`), and the builder harness asserts spreads against the frozen `S2B_TARGET_SDS` contract, never the mutable live pool. **S3.a was accepted 2026-07-15**, **S3.b1 was accepted 2026-07-18**, and **partial S3.b2 was accepted 2026-07-21** with generated rim/short/shared-3PT weights, the perimeter-only long-midrange legacy fallback, and activated-pool profile PASS 32/32. **S3.c1 ran as a read-only feasibility gate and resolved to a deferred disposition 2026-08-04**: grouped 2PT/3PT conditioning is identified but no realized-rate region satisfies the FTA and FGA bands simultaneously. | **S3 Checkpoint A** (`docs/prompts/S3_CHECKPOINT_A_REVIEW_PROMPT.md`) — the first tranche is closed and the checkpoint is now due. |
-| **F — Franchise** | F1 done; **F2 accepted and merged** (`33e4926` via `c8e4b46`; schema v8, ledger-derived deterministic playoffs/champion, migration/save/playoff harnesses green). | **F3 — multi-season seam**; F4 → F5 follow in order. |
+| **S — Simulation & data** | S1 accepted. S2a–S2c2 done, and **S2d landed (2026-07-14)**: the NBA-derived pool/selector/diets are the sole production path (legacy BDL ingest, seed-test, candidate seams, and the shaded/`_REAL` dual table all retired); baselines re-derived (`calibrate-spacing` now also derives versatility); the coupled retune re-passed the profile **32/32** on the activated pool; the promotion manifest + activation-context gate anchor every gated run; the predeclared 6.00 pp selector band held on all three seeds (4.28–4.55 pp — the earlier seed-7 failure was resolved by the selector/pass-rate retune, no band change); the spacing baseline is derived with the shared production finisher-selection weight (`primaryPlayerWeight`), and the builder harness asserts spreads against the frozen `S2B_TARGET_SDS` contract, never the mutable live pool. **S3.a was accepted 2026-07-15**, **S3.b1 was accepted 2026-07-18**, and **partial S3.b2 was accepted 2026-07-21** with generated rim/short/shared-3PT weights, the perimeter-only long-midrange legacy fallback, and activated-pool profile PASS 32/32. **S3.c1 ran as a read-only feasibility gate and resolved to a deferred disposition 2026-08-04**: grouped 2PT/3PT conditioning is identified but no realized-rate region satisfies the FTA and FGA bands simultaneously. **Checkpoint A closed Stage 3 on 2026-12-24**, and the maintainer chose the S4 touch-by-touch rebuild. | **S4.1 — touch-level and player-level targets** (`docs/TOUCH_ENGINE_PLAN.md`). |
+| **F — Franchise** | F1 done; **F2 accepted and merged** (`33e4926` via `c8e4b46`; schema v8, ledger-derived deterministic playoffs/champion, migration/save/playoff harnesses green). | **F3 — multi-season seam**, paused until the S4.8 cutover; F4 → F5 follow in order. |
 | **T — Transactions** | Phases 1–5b implemented; Phase 5b harness green today. `evaluateTradeForCpu` remains the documented accept-all stub. | **T-5c** is the next transaction unit but is **hard-gated on S2d + F2 + F3 + F4c + F5** — not startable yet. |
 | **U — Presentation** | App shell plus the F2 bracket/champion view: menu, league, roster, season standings/leaders/playoffs, player detail, single-game sim; API routes for players/teams/season/sim/saves. No transaction UI or offseason flow. | U1 is pinned to T-7. Read-only UI items (box-score viewer, leaders) may slot anytime per ROADMAP §7. |
 | **Pipeline (Stage 0/OP-1)** | Built and harvested; `npm run validate-nba-data` green in the recorded 2026-07-06 run. Manual, residential-IP, working-machine-only by design. | Only re-harvests (runbook in ROADMAP §4.0). |
 
 ## Gates and blockers
 
-- **F2 repair is merged on `main`.** With S2d, F2, S3.a, S3.b1, and partial S3.b2 accepted,
-  **S3.c1** and **F3** are independently ready; per ROADMAP §3.2 ∥-rule, each track still lands one
-  unit at a time on main, not on concurrent branches that both touch shared foundations.
-- **S3.c1 is a read-only feasibility and identification gate, not an implementation unit.**
-  The available normalized PBP does not locate missed-shot shooting fouls: `pipeline/normalize.py`
-  nulls `shotDistance`/`x`/`y` on non-field-goal rows, and a fouled miss emits no shot row.
-  FTA trip sequencing identifies **grouped 2PT/3PT** family rates, never six-zone
-  `P(foul | miss)`. The gate audits that identification, tests structural feasibility against
-  the existing enforced bands, and returns one of three dispositions — authorize a grouped
-  implementation, authorize a data-contract phase, or defer/retire. It makes no engine change,
-  so both hashes above must reproduce byte-exactly. A failed feasibility gate is a valid
-  completed outcome.
-- **S3 first-tranche sequencing is complete:** S3.a (done) → S3.b1 (done) → partial S3.b2 (done) →
-  S3.c1 feasibility gate (**resolved 2026-08-04, deferred with evidence**) → read-only
-  Checkpoint A, which is **now due**. Later S3.c2/c3/d/e/f implementation prompts remain
-  deferred until that checkpoint authorizes at most one next mechanic. S3.g remains dormant.
-- **The S3.c1 FGA-headroom finding is a standing constraint on the remaining menu.** FGA sits
-  `0.29` above its floor, so any mechanic that converts field-goal attempts into non-attempt
-  outcomes inherits the conflict that deferred S3.c1. Checkpoint A should weigh this when
-  ranking S3.c2/c3/d/e/f rather than rediscovering it per unit.
+- **S4 is the only active track.** F3 and everything after it are paused until the S4.8
+  cutover (maintainer decision, 2026-12-24).
+- **Stage 3 is closed.** No S3.c2/c3/d/e/f item may be built on its own; S3.g stays dormant.
+- **The four approved `AGENTS.md` exceptions apply only to S4 work**, as listed in
+  `docs/TOUCH_ENGINE_PLAN.md`. Work on `main` follows `AGENTS.md` as written until cutover.
+- **The S3.c1 finding carries into S4.** FGA sits `0.29` above its floor in the current engine,
+  and fouled misses trade directly against attempts. S4.7 tunes fouls, attempts and pace together.
 - **T-5c and everything after it** (trade AI, ecosystem, RFA, draft) is blocked on the
-  remaining pre-baseline chain F3 → F4c → F5 (S2d and F2 are done).
+  remaining pre-baseline chain S4 → F3 → F4c → F5 (S2d and F2 are done).
 - Do **not** reintroduce a runtime selector/table/pool mode — the production interface
   is sole and unconfigurable (`AGENTS.md` "Sole production selector and table"); gated
   runs prove their context against `data/.league-manifest.json` via
