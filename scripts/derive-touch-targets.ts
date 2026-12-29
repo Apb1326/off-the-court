@@ -475,6 +475,11 @@ interface EventSummary {
   halfCourtTransfers: number;
   halfCourtShare: { covered: number; covered_half_court: number; placed: number; placed_front_court: number };
   passesPerWindow: { passes: number; windows: number }[];
+  frontCourtTouches: {
+    begins: number; begins_or_carried: number; begins_in_transition: number;
+    official_touches: number; official_front_court: number; players: number;
+    correlation_begins: number; correlation_begins_or_carried: number;
+  };
   pointsByPasses: { passes: number; possessions: number; points: number }[];
   touchEndings: { touch: number; ending: string; n: number }[];
   makes: { n: number; assisted: number; last_passer_credited: number };
@@ -541,6 +546,22 @@ function renderEventSections(e: EventSummary, pooled: Counts): string[] {
   L.push(`| All possessions, non-transition passes after the ball first reaches the front court | ${pct(h.placed_front_court, h.placed)} | ${((passes * h.placed_front_court) / h.placed).toFixed(0)} |`, '');
   L.push('The first row is the estimate; the second is an upper bound.');
   L.push('This assumes the 2015-16 share still holds; no current source separates the two.', '');
+  const f = e.frontCourtTouches;
+  const official = f.official_front_court / f.official_touches;
+  const target = get(pooled, 'frontCourtTouches') / get(pooled, 'teamGames');
+  L.push('### What counts as a front-court touch', '');
+  L.push('Two readings of the definition against the official 2015-16 numbers,');
+  L.push(`with each player's detected share compared to their official one (${f.players} players with 1,000+ minutes):`, '');
+  L.push('| Reading | Detected per team-game | Share of detected touches | Correlation with official shares |', '|---|---|---|---|');
+  for (const [label, n, r] of [
+    ['The touch begins in the front court', f.begins, f.correlation_begins],
+    ['Touches carried into the front court count too', f.begins_or_carried, f.correlation_begins_or_carried],
+  ] as const) L.push(`| ${label} | ${(n / e.games / 2).toFixed(1)} | ${pct(n, e.touches)} | ${r.toFixed(2)} |`);
+  L.push('', `Official figure: ${(official * 100).toFixed(1)}% of touches. The first reading is the one used.`, '');
+  const outside = 1 - f.begins_in_transition / f.begins;
+  L.push('| Front-court touches outside transition | Value |', '|---|---|');
+  L.push(`| Share, 2015-16 | ${(outside * 100).toFixed(1)}% |`);
+  L.push(`| Per team-game at the current ${target.toFixed(2)} | ${(target * outside).toFixed(0)} |`, '');
   L.push('### How a half-court touch ends, by touch number', '');
   const endings = ['pass', 'handoff', 'shot', 'turnover', 'none'];
   L.push(`| Touch | n | ${endings.join(' | ')} |`, `|---|---|${endings.map(() => '---').join('|')}|`);
@@ -616,7 +637,7 @@ function renderReport(t: TouchTargets, e: EventSummary, versions: string[]): str
   L.push('spelled out there and are the commonly published tracking definitions.', '');
   L.push('| Measure | What the NBA counts | What the engine counts |', '|---|---|---|');
   L.push('| Touch | Each time a player touches and possesses the ball (glossary), including backcourt, rebounds and inbounds catches | One per spell of possession: a catch, rebound, steal or inbounds catch, until the player passes, shoots or loses the ball |');
-  L.push('| Front-court touch | A touch made in the front court (glossary) | Any touch that begins in the front court or is carried into it, so the touch that brings the ball up counts once. Transition included, so this is a whole-engine measure |');
+  L.push('| Front-court touch | A touch made in the front court (glossary) | Any touch that begins in the front court. The touch that brings the ball up began in the backcourt, so it does not count; see the 2015-16 check below. Transition included, so this is a whole-engine measure |');
   L.push('| Pass | Every pass made (glossary), backcourt and non-advancing included | Every completed teammate transfer. A handoff counts as a pass; whether NBA.com counts handoffs is not documented |');
   L.push('| Drive | A player attacks the basket off the dribble in the half court; not counted if they start close to the basket, catch on the move or are cut off at once on the perimeter (glossary) | A half-court touch that starts on the perimeter and attacks off the dribble without being stopped at once. Whether it beat the defender is recorded separately |');
   L.push('| Catch-and-shoot | A jump shot from outside 10 feet, ball held 2 seconds or less, no dribbles | Any three, long midrange, or short midrange labelled a jumper, with the same limits on seconds held and dribbles |');

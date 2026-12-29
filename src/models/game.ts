@@ -88,7 +88,9 @@ export type PossessionOutcome =
   | 'foul'
   | 'and_one'
   | 'end_of_period'
-  | 'pass'; // a completed pass; never ends a possession
+  | 'pass'   // a completed pass; never ends a possession
+  | 'hold'   // the handler keeps the ball while time runs; never ends a possession
+  | 'drive'; // an attack off the dribble; never ends a possession
 
 export type TurnoverType =
   | 'steal'
@@ -100,6 +102,12 @@ export type TurnoverType =
 
 /** What took the ball: a pass picked off, or a strip of the ball handler. */
 export type StealCause = 'bad_pass' | 'lost_ball';
+
+/** Where the ball is. A coarse label, not a coordinate. */
+export type BallLocation = 'backcourt' | 'perimeter' | 'paint';
+
+/** How far the defense is behind: level, half a step late, or beaten. */
+export type Advantage = 'none' | 'half' | 'beaten';
 
 export interface PlayByPlayEvent {
   /**
@@ -139,6 +147,20 @@ export interface PlayByPlayEvent {
   /** Set exactly when stealPlayerId is. */
   stealCause?: StealCause;
   blockPlayerId?: string;
+
+  // Half-court touches only (S4.3). Transition events leave these unset.
+  /** Where the ball is when the action ends; on a pass, where it was caught. */
+  ballLocation?: BallLocation;
+  /** Seconds the player had held the ball when the action ended; on a pass, at release. */
+  secondsHeld?: number;
+  /** Dribbles in this touch so far. */
+  dribbles?: number;
+  /** The advantage once the action ends; on a shot, at release. */
+  advantage?: Advantage;
+  /** Shots only: a jump shot, or a finish or floater in the paint. */
+  shotStyle?: 'jumper' | 'paint';
+  /** Turnovers only: the ball was lost while driving. */
+  duringDrive?: true;
 
   homeScore: number;
   awayScore: number;

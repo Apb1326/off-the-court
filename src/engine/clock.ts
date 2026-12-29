@@ -2,6 +2,7 @@ import {
   QUARTER_LENGTH_SECONDS,
   OVERTIME_LENGTH_SECONDS,
   SHOT_CLOCK_SECONDS,
+  OFFENSE_KEEPS_BALL_SHOT_CLOCK,
 } from './constants';
 
 export interface ClockState {
@@ -18,9 +19,14 @@ export function initClock(): ClockState {
   };
 }
 
+/** Clocks hold whole tenths, so repeated subtraction cannot drift. */
+function toTenths(seconds: number): number {
+  return Math.round(seconds * 10) / 10;
+}
+
 export function advanceClock(clock: ClockState, elapsed: number): ClockState {
-  const newGameClock = Math.max(0, clock.gameClock - elapsed);
-  const newShotClock = Math.max(0, clock.shotClock - elapsed);
+  const newGameClock = toTenths(Math.max(0, clock.gameClock - elapsed));
+  const newShotClock = toTenths(Math.max(0, clock.shotClock - elapsed));
   return {
     ...clock,
     gameClock: newGameClock,
@@ -29,10 +35,10 @@ export function advanceClock(clock: ClockState, elapsed: number): ClockState {
 }
 
 export function resetShotClock(clock: ClockState, full: boolean = true): ClockState {
-  const resetTo = full ? SHOT_CLOCK_SECONDS : 14;
+  const resetTo = full ? SHOT_CLOCK_SECONDS : OFFENSE_KEEPS_BALL_SHOT_CLOCK;
   return {
     ...clock,
-    shotClock: Math.min(resetTo, clock.gameClock),
+    shotClock: toTenths(Math.min(resetTo, clock.gameClock)),
   };
 }
 

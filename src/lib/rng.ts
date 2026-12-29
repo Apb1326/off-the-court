@@ -1,3 +1,20 @@
+/** Murmur3 finalizer: a bijection on 32-bit integers that spreads every input bit. */
+function mix32(x: number): number {
+  let h = x | 0;
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
+/**
+ * Seed for one possession's own stream. Within a game every possession number
+ * gives a different seed, and neighbours land far apart: adding the number to
+ * the game seed would leave neighbouring streams correlated.
+ */
+export function possessionSeed(gameSeed: number, possessionNumber: number): number {
+  return mix32(mix32(gameSeed) ^ Math.imul(possessionNumber, 0x9e3779b1));
+}
+
 export class SeededRNG {
   private state: number;
 

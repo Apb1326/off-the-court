@@ -1,7 +1,8 @@
 /**
- * Where today's engine stands against docs/TOUCH_TARGETS.md. Read-only and
- * never a gate: it plays the profile's schedule and game seeds on the active
- * pool and prints every player-level target beside the simulated value.
+ * Where today's engine stands against docs/TOUCH_TARGETS.md: it plays the
+ * profile's schedule and game seeds on the active pool and prints every measure
+ * the engine can count beside its target. Read-only. The half-court table at the
+ * top is the S4.3 planning gate; its bands were fixed before any tuning.
  *
  * Run: node --import tsx scripts/measure-touch-baseline.ts [--seed=2026]
  */
@@ -23,7 +24,17 @@ import {
   TOUCH_SEASONS,
   toleranceFor,
 } from './derive-touch-targets';
+import { CONTINUE_BUCKETS, HALF_COURT_ONLY, MAX_PASSES, MAX_TOUCH, TouchTally, WHOLE_ENGINE } from './touch-tally';
 import { loadActivationContext, printActivationContextBanner } from './s2d-activation-context';
+
+/** S4.3 planning checks for the half court (docs/prompts/S4_3_CORE_TOUCH_LOOP_PROMPT.md, Part G). */
+const GATE: [label: string, reference: string, low: number, high: number, value: (t: TouchTally, pace: number) => number][] = [
+  ['Passes per half-court possession, before a rebound', '2.30', 2.10, 2.50, (t) => t.get('passesBeforeRebound') / t.get('halfCourt')],
+  ['Half-court possessions with no pass, %', '12-15', 9, 18, (t) => (100 * (t.passesPerPossession.get(0) ?? 0)) / t.get('halfCourt')],
+  ['Half-court passes', '171', 160, 189, (t) => t.get('halfCourtPasses') / t.get('teamGames')],
+  ['Front-court touches outside transition', '199', 187, 211, (t) => t.get('halfCourtTouches') / t.get('teamGames')],
+  ['Possessions (profile pace)', '101.98', 99, 105, (_, pace) => pace],
+];
 
 const STATS = ['stl', 'blk', 'oreb', 'dreb', 'ast'] as const;
 
@@ -52,7 +63,9 @@ async function main(): Promise<void> {
   }]));
   const teamLines = new Map<string, TeamLine>();
   const engine: Counts = { andOnes: 0, badPassSteals: 0, lostBallSteals: 0, madeFg: 0, steals: 0, teamGames: 0 };
-  const passCounts = new Map<number, number>();
+  const tally = new TouchTally();
+  const box = { fga: 0, fta: 0, tov: 0, orb: 0, pts: 0, ast: 0 };
+  let simulating = 0;
 
   for (const g of generateSchedule(teams, rng)) {
     const home = teamById.get(g.homeTeamId);
@@ -62,10 +75,13 @@ async function main(): Promise<void> {
     const awayPlayers = roster.get(away.id)!;
     if (homePlayers.length < 5 || awayPlayers.length < 5) continue;
     const gameSeed = rng.nextInt(1, 2_000_000_000);
+    const began = performance.now();
     const sim = simulateGame(
       home, away, homePlayers, awayPlayers, g.id, 'profile', `day-${g.day}`, gameSeed, new Map(),
-      { onShot: (shot) => passCounts.set(shot.passCount, (passCounts.get(shot.passCount) ?? 0) + 1) },
+      tally.observer,
     );
+    simulating += performance.now() - began;
+    tally.addGame(sim.playByPlay);
     engine.teamGames += 2;
     for (const e of sim.playByPlay) {
       if (e.outcome === 'made_shot' || e.outcome === 'and_one') engine.madeFg++;
@@ -75,6 +91,12 @@ async function main(): Promise<void> {
       if (e.stealCause === 'lost_ball') engine.lostBallSteals++;
     }
     for (const side of [sim.boxScore.homeTeam, sim.boxScore.awayTeam]) {
+      box.fga += side.totals.fieldGoalsAttempted;
+      box.fta += side.totals.freeThrowsAttempted;
+      box.tov += side.totals.turnovers;
+      box.orb += side.totals.offensiveRebounds;
+      box.pts += side.totals.points;
+      box.ast += side.totals.assists;
       for (const line of side.players) {
         const p = seasons.get(line.playerId)!;
         p.minutes += line.minutes;
@@ -90,11 +112,51 @@ async function main(): Promise<void> {
     }
   }
   Object.assign(engine, spreadCounts([...seasons.values()], [...teamLines.values()]));
+  for (const [key, value] of Object.entries(tally.counts)) if (!(key in engine)) engine[key] = value;
+  // Buckets nothing fell in still need a zero.
+  for (const key of ['touchTime.<2s', 'touchTime.2-6s', 'touchTime.6+s', 'dribbles.0', 'dribbles.1', 'dribbles.2', 'dribbles.3-6', 'dribbles.7+',
+    'shotClock.24-22', 'shotClock.22-18', 'shotClock.18-15', 'shotClock.15-7', 'shotClock.7-4', 'shotClock.4-0']) engine[`${key}.fga`] ??= 0;
+  for (const key of ['drives', 'driveFga', 'drivePasses', 'driveTov', 'driveFouls', 'catchShootFga', 'pullUpFga', 'potentialAst', 'secondaryAst']) engine[key] ??= 0;
 
   const targets = collectTouchTargets();
   console.log(`Touch baseline: ${engine.teamGames / 2} games, seed ${seed}, ${engine.eligible} players past the minutes filter\n`);
-  // Measures whose engine counts exist today; everything else needs touches.
-  const emitted = (key: string) => /^(top|pos|team|usage|steals)\.|^andOneRate$/.test(key);
+  const games = engine.teamGames;
+  const pace = (box.fga + 0.44 * box.fta + box.tov - box.orb) / games;
+  console.log('HALF-COURT GATE (S4.3), per team-game unless noted');
+  let gatePassed = true;
+  for (const [label, reference, low, high, value] of GATE) {
+    const v = value(tally, pace);
+    const ok = v >= low && v <= high;
+    gatePassed &&= ok;
+    console.log('  ' + label.padEnd(54) + v.toFixed(2).padStart(9) + `   reference ${reference}`.padEnd(24) + `accept ${low}-${high}`.padEnd(20) + (ok ? 'ok' : 'MISS'));
+  }
+  console.log(`  ${gatePassed ? 'GATE PASSED' : 'GATE FAILED'}\n`);
+  const per = (key: string) => (tally.get(key) / games).toFixed(2);
+  console.log(`Possessions per team-game: ${per('possessions')} (half court ${per('halfCourt')}, transition ${per('transition')}, up-front foul ${per('upFrontFoul')}, never crossed ${per('neverCrossed')})`);
+  console.log(`Per team-game: ${(box.pts / games).toFixed(1)} points, ${(box.fga / games).toFixed(1)} FGA, ${(box.tov / games).toFixed(2)} turnovers, ${(box.ast / games).toFixed(2)} assists; half court ${(tally.get('halfCourtPoints') / tally.get('halfCourt')).toFixed(3)} points per possession`);
+  console.log(`Half-court turnovers: pass ${per('lost.pass')}, drive ${per('lost.drive')}, hold ${per('lost.hold')}, shot clock ${per('lost.violation')}. Drives cut off: ${per('stoppedDrives')}. Decision cap reached: ${tally.get('decisionCap')}`);
+  console.log(`Ball crosses half court with ${(tally.get('crossingClock') / tally.get('windows')).toFixed(1)} s on the shot clock (2015-16: 19.5); the half court then lasts ${(tally.get('windowSeconds') / tally.get('windows')).toFixed(2)} s (2015-16: 10.6)`);
+  console.error(`${(simulating / (games / 2)).toFixed(2)} ms per game`); // stderr: stdout stays reproducible
+
+  console.log(`\nPasses before a rebound: ${Array.from({ length: MAX_PASSES + 1 }, (_, n) =>
+    `${n}${n === MAX_PASSES ? '+' : ''}: ${((100 * (tally.passesPerPossession.get(n) ?? 0)) / tally.get('halfCourt')).toFixed(1)}%`).join(', ')}`);
+  console.log('Touch   ends in: pass    shot  turnover  other   seconds after crossing');
+  for (let k = 1; k <= MAX_TOUCH; k++) {
+    const ends = tally.touchEnds.get(k) ?? new Map<string, number>();
+    const total = [...ends.values()].reduce((s, v) => s + v, 0);
+    const time = tally.touchSeconds.get(k);
+    console.log(`  ${k}${k === MAX_TOUCH ? '+' : ' '}`.padEnd(15) + ['pass', 'shot', 'turnover', 'none'].map((x) =>
+      `${((100 * (ends.get(x) ?? 0)) / total).toFixed(1)}%`.padStart(8)).join('') + (time ? (time.total / time.n).toFixed(2) : '-').padStart(10));
+  }
+  console.log('\nWhat handlers expect from playing on, beside what followed (decisions other than a shot):');
+  console.log('  Shot clock   Expected   Scored     Gap        n');
+  for (const [key] of CONTINUE_BUCKETS) {
+    const b = tally.beliefs.get(key);
+    if (b) console.log('  ' + key.padEnd(10) + (b.assumed / b.n).toFixed(3).padStart(11) + (b.scored / b.n).toFixed(3).padStart(9) + ((b.assumed - b.scored) / b.n).toFixed(3).padStart(8) + String(b.n).padStart(9));
+  }
+  console.log('\n"half court" in the last column: the target covers the whole game, but transition has no touches until S4.5.\n');
+
+  const emitted = (key: string) => /^(top|pos|team|usage|steals)\.|^andOneRate$/.test(key) || WHOLE_ENGINE.test(key) || HALF_COURT_ONLY.test(key);
   for (const tier of ['ENFORCED', 'VALIDATION', 'INFORMATIONAL'] as const) {
     console.log(tier);
     console.log('  ' + 'Measure'.padEnd(62) + 'Target'.padStart(9) + 'Tol'.padStart(8) + 'Engine'.padStart(13) + '  Within');
@@ -111,16 +173,11 @@ async function main(): Promise<void> {
       console.log('  ' + m.label.padEnd(62) + formatValue(m, target).padStart(9) +
         (tol === undefined ? '' : formatValue(m, tol)).padStart(8) +
         (value === null ? 'not emitted' : formatValue(m, value)).padStart(13) +
-        (value === null || tol === undefined ? '' : Math.abs(value - target) <= tol ? '  yes' : '  NO'));
+        (value === null ? '' : HALF_COURT_ONLY.test(m.key) ? '  half court' : tol === undefined ? '' : Math.abs(value - target) <= tol ? '  yes' : '  NO'));
     }
     if (notEmitted > 0) console.log(`  ${notEmitted} further volume and shot-context measures: not emitted`);
     console.log('');
   }
-
-  const shots = [...passCounts.values()].reduce((s, v) => s + v, 0);
-  const passes = [...passCounts].reduce((s, [k, v]) => s + k * v, 0);
-  console.log(`Passes per shot possession: mean ${(passes / shots).toFixed(3)}; ${[...passCounts].sort((a, b) => a[0] - b[0])
-    .map(([k, v]) => `${k}: ${((100 * v) / shots).toFixed(1)}%`).join(', ')}\n`);
 
   // Do the right players lead? Correlation of per-36 rates with the latest
   // real season, beside how well one real season predicts the next.

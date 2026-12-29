@@ -18,7 +18,7 @@ Rules for anyone, human or AI, working on the simulation. They exist because the
 
 1. **Simulate from true ratings, never scouted.** The sim resolves from `player.ratings`. The scouted view (`ratings/scouting.ts`) is for the GM-facing UI and AI only. Any simulation path that reads scouted values to decide an outcome is a bug.
 2. **All randomness goes through `SeededRNG`.** Never call `Math.random()` in simulation code. Determinism — same seed → byte-identical box score *and* play-by-play — is load-bearing for calibration and testing. This extends beyond the sim: any deterministic generation outside it (migration-time contract/prospect generation, AI tie-breaks) also goes through `SeededRNG`, seeded from a **stable key** (see *Transaction-layer rules*), never `Math.random()`. See *The seed boundary* below for where a brand-new world's seed may be chosen.
-3. **Stats are derived from the `PlayByPlayEvent` stream, never assigned directly.** Emit the event; `recordEventStats` in `engine/index.ts` drives the `StatsAccumulator`. The `addXStats` functions in `possession.ts` are intentional no-op stubs — do not "implement" them or hand-increment a stat line.
+3. **Stats are derived from the `PlayByPlayEvent` stream, never assigned directly.** Emit the event; `recordEventStats` in `engine/index.ts` drives the `StatsAccumulator`. The `addXStats` functions in `game-state.ts` are intentional no-op stubs — do not "implement" them or hand-increment a stat line.
 4. **Tunable numbers live in `engine/constants.ts`, annotated.** No magic numbers in engine logic. A new knob goes there with a comment on what it does and its sane range.
 5. **Calibration is the acceptance test.** After any engine change, `npm run profile` must bring every tracked stat back within its tolerance band. A change that "works" but breaks calibration is not done.
 6. **Never value a lineup by summing player ratings.** Value is relational. Spacing, the ball-movement chain, and defensive versatility carry the non-additive effects that are the whole point of the engine.
@@ -44,17 +44,19 @@ banner.
 
 **Shot math is additive and clamped.** `resolveShot` sums base zone % plus shooter, defender, fatigue, play-type, contest, form, double-team, momentum, advantage, and rush terms, then clamps to `[0.05, 0.95]`. Keep new modifiers additive and inside the clamp — no multiplicative terms that escape the bounds.
 
-**Determinism.** Any new variation must draw from `SeededRNG` and consume randomness in a stable order. A branch that sometimes draws and sometimes doesn't will desync the stream. `spacing.ts` and the versatility math are deliberately pure arithmetic (no RNG) so they don't perturb it — keep them that way. Verify with `tsx scripts/test-determinism.ts`.
+**Determinism.** Any new variation must draw from `SeededRNG` and consume randomness in a stable order. A branch that sometimes draws and sometimes doesn't will desync the stream. **Each possession has its own `SeededRNG` stream**, derived from the game seed and the possession number (`possessionSeed` in `src/lib/rng.ts`) and kept through an offensive rebound or a non-penalty foul, so a change inside one possession cannot shift the rolls of the next. Form draws and the opening tip use a separate setup stream. Inside a possession, every decision draws the same number of rolls in the same order, including rolls its outcome does not need; shots, free throws and rebounds end the action and may draw what they need. `spacing.ts` and the versatility math are deliberately pure arithmetic (no RNG) so they don't perturb it — keep them that way. Verify with `tsx scripts/test-determinism.ts`.
 
 **The seed boundary (shipped at S1-Ra).** Public engine entry points — `simulateGame`, `simulateSeason`, `createSeasonState` — **require an explicit validated seed**; there are no ambient `Math.random()`/`Date.now()` fallbacks inside `src/engine`, without exception. A brand-new world's seed may be selected only at the **menu/API boundary** (the shared resolver in `src/lib/seed.ts`, consumed by the season/sim API routes, which validate a supplied seed or choose one when omitted), and is then **persisted** on the season; everything downstream descends from persisted seeds through `SeededRNG`. Seed lineage: **one-shot per-id generation** (e.g. migration-time contracts) seeds from a stable save-independent key such as FNV-1a of the id; **recurring season/world generation** (per-game seeds, injuries, future development) descends from the persisted world seed via `deterministicSeed(season.seed, stableKey)`. UI-only, non-persisted display noise (e.g. scouted-ratings fuzz) lives outside simulation outcomes and is exempt from the lineage rule — it renders, never persists, and never feeds a sim path.
 
 ## Possession engine (`possession.ts`)
 
-The possession can develop through the initial action plus **up to `MAX_EXTRA_PASSES`** additional actions. This is a hard ceiling — do not loosen it.
+A half-court possession is played touch by touch: the player with the ball holds, drives, passes or shoots, and **the shot clock ends the possession**. `TOUCH_MAX_DECISIONS` in `constants.ts` is a safety cap, not a design limit; reaching it is a bug. The old chain, with its ceiling of `MAX_EXTRA_PASSES` additional actions, survives only for transition possessions until S4.5 deletes it — do not extend it.
+
+- **One event per action.** Every hold, drive, pass, shot, foul and turnover emits its own `PlayByPlayEvent`, tagged with its possession and step number. Holds, drives and passes record no stat.
 
 - **Quality is keyed to advantage state, not pass count.** A pass earns a shot-quality bonus only when it cashes a live advantage (a double-team, a drive that collapses help). The bonus has diminishing returns (`ADVANTAGE_BONUS_DIMINISH`) and a hard ceiling (`ADVANTAGE_BONUS_CEIL`). A no-advantage swing earns nothing but still costs clock and carries bad-pass risk. Rewarding every pass equally is the wrong model and will miscalibrate.
 - **Real kick-outs, not faked rates.** A double-team forces a real pass into the chain (`DOUBLE_TEAM_PASS_PROB`), routed toward the open shooter via `openManWeight`. Do not model help defense by bumping an assist-rate number.
-- **One assist source.** The assister is the player who threw the pass into the make. There is no post-hoc assist roll — do not add one, and do not credit an assist on an unassisted (self-created) shot.
+- **One assist source.** The assister is the player who threw the last pass before the make, and only when the shooter releases within `ASSIST_WINDOW_SECONDS` (2.5) of the catch, however many dribbles they took. There is no post-hoc assist roll — do not add one, and do not credit an assist on a self-created shot. (The transition chain has no catch times, so it credits its last passer until S4.5.)
 - **Realized advantage is spacing-gated.** A cashed advantage only becomes a clean look on a spaced floor (`SPACING_ADVANTAGE_COEF`); in a packed paint the help recovers. Keep this centered/net-neutral.
 - **Late-clock degradation.** Under `SHOT_CLOCK_PRESSURE_THRESHOLD` the shot takes `SHOT_CLOCK_RUSH_PENALTY`. Preserve it.
 - **Net-neutral efficiency.** The chain must not quietly inflate scoring. Per-pass clock cost and per-pass turnover risk carry that constraint. If turnovers spike implausibly in `npm run profile`, the signal is usually that the advantage bonus is too generous — tune the bonus, don't suppress turnovers to mask it.
@@ -160,8 +162,8 @@ Note: `profile`, `calibrate`, and the harnesses consume the **gitignored** `data
 - Don't read scouted ratings on a simulation path.
 - Don't hand-assign stats or fill in the no-op `addXStats` stubs.
 - Don't sum player ratings to value a lineup.
-- Don't reintroduce a post-hoc assist roll, or credit assists outside the chain.
-- Don't let the possession chain exceed `MAX_EXTRA_PASSES`.
+- Don't reintroduce a post-hoc assist roll, or credit an assist to anyone but the last passer inside the assist window.
+- Don't end a half-court possession on an action count — the shot clock ends it. Don't extend the transition chain past `MAX_EXTRA_PASSES`.
 - Don't add RNG to `spacing.ts`.
 - Don't scatter tuning numbers through the code — they go in `constants.ts`.
 - Don't ship an engine change without re-running calibration.

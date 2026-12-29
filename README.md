@@ -60,6 +60,8 @@ Run directly with `tsx` (not wired to npm), each requires a populated `data/`:
 |---------|---------|
 | `tsx scripts/test-determinism.ts` | Asserts same seed → identical box score + play-by-play hash |
 | `tsx scripts/test-event-stream.ts` | Asserts the play-by-play is ordered and connected (passes, assists, steal causes) and that every box-score line can be rebuilt from it |
+| `tsx scripts/test-touch-loop.ts` | Asserts the half-court loop adds up: clocks, ball location, matchups, per-possession random streams, short-handed lineups and shared usage |
+| `tsx scripts/print-game.ts --home=BOS --away=LAL --seed=101` | Prints one game as readable play-by-play (`--quarter=1` for one quarter, `--all` for every touch with its clocks) |
 | `tsx scripts/test-spacing-ab.ts` | A/B: same star with four shooters vs. four non-shooters; asserts a material rim-rate and TS% gain (exits non-zero if not met) |
 | `tsx scripts/test-defense-ab.ts` | Defensive-versatility A/B |
 | `tsx scripts/calibrate-spacing.ts` | Derives spacing and defensive-versatility baselines/spreads from representative active-pool lineups |

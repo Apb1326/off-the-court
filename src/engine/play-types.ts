@@ -375,6 +375,11 @@ export function selectDefender(
   return rng.weightedChoice(defensivePlayers, weights);
 }
 
+/** S3.b1 weights for who guards whom over a whole possession: the same math, no isolation hunt. */
+export function matchupWeights(defensivePlayers: Player[], offensivePlayer: Player): number[] {
+  return computeDefenderSelectionWeights(defensivePlayers, offensivePlayer, 'spot_up');
+}
+
 export interface DefenderSelectionFactor {
   defenderId: string;
   position: Position;
