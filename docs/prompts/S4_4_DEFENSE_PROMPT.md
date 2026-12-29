@@ -143,7 +143,7 @@ Do not tune the shooting percentage inside a band directly. The NBA gap between 
 
 `weighOptions` must price what can now happen: a helper at the rim, an open teammate, a double-team, the new chances of losing the ball, and free throws. Compute with odds, never with a roll already drawn, so nobody knows the future. If the assumed value of continuing drifts from what possessions really score, correct `TOUCH_CONTINUE_VALUE` once and record before and after.
 
-**Speed is the tightest limit.** The engine takes about 8.6 ms per game against a budget of 10. Keep shot values cached with a small, fixed set of keys, and measure after each part, not at the end. If you go over, profile and simplify first. If it still does not fit, stop and report.
+**Speed.** The engine takes about 8.6 ms per game. The budget is 50, raised from 10 by the maintainer on 2026-12-29 because full seasons are only simulated for testing. Do not cut defense to save time, but keep shot values cached and report the speed, so a slowdown caused by a mistake is noticed.
 
 ## Part I — events and tests
 
@@ -257,7 +257,7 @@ Stop and report, without working around it, if:
 - a fifth `AGENTS.md` exception seems necessary
 - a mechanic needs a new rating or a new saved player field
 - the free-throw, and-one and attempt numbers still conflict after Part G
-- speed cannot be brought under 10 ms per game
+- speed cannot be brought under 50 ms per game
 - the sample games do not read like basketball
 
 ## Report back

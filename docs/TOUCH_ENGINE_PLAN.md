@@ -138,7 +138,7 @@ The profile is expected to fail on the branch from S4.3 to S4.6. Misses are repo
 | Fouls and shot attempts pull against each other (the S3.c1 conflict) | Decide contact during the action, then tune fouls, attempts and pace together |
 | Spacing counted twice | Remove each old bonus in the change that replaces it |
 | Fatigue inflates, because the loop adds a flat amount per event today | Accumulate per possession, not per event, from S4.2 |
-| Season sims slow down | Budget of 10 ms per game (about 1.5 ms on 2026-12-24), checked every phase |
+| Season sims slow down | Budget of 50 ms per game, raised from 10 by the maintainer on 2026-12-29 because full seasons are only simulated for testing (about 1.5 ms on 2026-12-24, 8.6 ms after S4.3). Checked every phase |
 | The branch drifts from `main` | No other engine work until cutover |
 
 ## Stop and surface
