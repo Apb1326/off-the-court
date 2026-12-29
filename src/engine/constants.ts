@@ -1,4 +1,4 @@
-import { PlayType, ShotZone } from '@/models/game';
+import { Advantage, PlayType, ShotZone, TurnoverType } from '@/models/game';
 import type { Position } from '@/models/player';
 import type { RuntimeMatchupBucket } from '@/data/nba/position-mapping';
 
@@ -353,11 +353,8 @@ export const BASE_OFFENSIVE_REBOUND_RATE = 0.25;
 // totals run ~3/game above the real ~43.
 export const TEAM_REBOUND_RATE = 0.05;
 
-// Possession timing. Mean ~16s lands the league near the derived FGA/pace
-// targets (89.08 FGA, 101.98 estimated poss per team-game —
-// docs/LEAGUE_TARGETS.md).
-export const BASE_POSSESSION_TIME_MIN = 9;
-export const BASE_POSSESSION_TIME_MAX = 23;
+// Transition possession timing, in seconds. Half-court time comes from the
+// running clock in the touch loop below.
 export const TRANSITION_POSSESSION_TIME_MIN = 3;
 export const TRANSITION_POSSESSION_TIME_MAX = 8;
 
@@ -659,6 +656,136 @@ export const COAST_SHOT_EFFORT_MAX = 0.05;
 // additive hit to make probability. Threshold ~4s; penalty a few points.
 export const SHOT_CLOCK_PRESSURE_THRESHOLD = 4;
 export const SHOT_CLOCK_RUSH_PENALTY = -0.04;
+
+// ---------------------------------------------------------------------------
+// Half-court touch loop (S4.3, src/engine/touch/). The player with the ball
+// holds, drives, passes or shoots; the clock runs; the shot clock ends it.
+//
+// Each knob is tagged. [measured] comes from data, with its source. [design]
+// is a choice: no source gives it, so it carries a sane range instead.
+// ---------------------------------------------------------------------------
+
+// Decisions allowed in one call before the loop gives up. [design] A safety net,
+// not a limit on play: every decision takes at least 0.4 s, so 24 s cannot
+// reach it. Reaching it is a bug. Sane range 60+.
+export const TOUCH_MAX_DECISIONS = 70;
+
+// A shot counts as assisted when released this long after the catch. [measured]
+// docs/TOUCH_TARGETS.md, assist credit by time and dribbles, 2015-16.
+export const ASSIST_WINDOW_SECONDS = 2.5;
+
+// Seconds each action takes, drawn evenly between the two ends.
+// Bring-up: [measured] the ball crosses half court with 19.5 s left on average
+// (2015-16 half-court windows), so 4.5 s are used.
+export const TOUCH_BRING_UP_SECONDS = [3.0, 6.0] as const;
+// After a made shot the game clock runs while the ball is taken out, but the
+// shot clock waits for the inbound catch. It stops instead near the end of a
+// period. [design] No source here times it; sane range 1-4 s. The cutoffs are
+// NBA rules: the last minute of a period, the last two of the fourth and overtime.
+export const TOUCH_INBOUND_SECONDS = 3.5;
+export const CLOCK_STOPS_ON_MAKES_SECONDS = { early: 60, late: 120 } as const;
+// The rest are [design], set so the first touch runs about 3.7 s after crossing,
+// later ones about 2.1 s, and the half court about 10.6 s ([measured], same
+// source). Sane ranges: within 0.5 s of each end. Every minimum is >= 0.4.
+export const TOUCH_HOLD_SECONDS = [0.8, 2.2] as const;
+export const TOUCH_DRIVE_SECONDS = [1.0, 2.2] as const;
+export const TOUCH_RELEASE_SECONDS = [0.3, 1.3] as const; // decision to letting a pass go
+export const TOUCH_FLIGHT_SECONDS = 0.6;                  // release to catch
+export const TOUCH_SHOOT_SECONDS = [0.4, 1.0] as const;
+// A shot can still be hurried off with this little time left. [design] 0.2-0.5.
+export const TOUCH_MIN_SHOT_SECONDS = 0.3;
+
+// Dribbles follow from time held, without a roll: none while settling after a
+// catch, then a steady rate. [design] Together near the measured 2.35 dribbles
+// in a 3.06 s touch. Sane ranges 0.5-1.5 and 0.8-1.6.
+export const TOUCH_SETTLE_SECONDS = 0.9;
+export const TOUCH_DRIBBLES_PER_SECOND = 1.1;
+
+// Points a half-court possession is expected to score from here, by seconds
+// left (index = second, read between points). [design] Falls to zero at a
+// violation. scripts/measure-touch-baseline.ts compares it with what those
+// possessions went on to score; keep the two within about 0.1.
+export const TOUCH_CONTINUE_VALUE = [
+  0, 0.20, 0.50, 0.70, 0.81, 0.88, 0.93, 0.97, 1.00, 1.02, 1.04, 1.06, 1.08,
+  1.10, 1.11, 1.12, 1.13, 1.14, 1.15, 1.15, 1.16, 1.16, 1.16, 1.16, 1.16,
+] as const;
+// Extra points while a defender is behind. [design] Sane ranges 0.03-0.12, 0.10-0.30.
+export const TOUCH_ADVANTAGE_VALUE: Record<Advantage, number> = { none: 0, half: 0.06, beaten: 0.18 };
+
+// How strongly a better option is preferred, per point of expected value, at
+// average offensiveIQ, and how much IQ changes that. [design] 0 would ignore
+// value; very large values would always take the best. Sane ranges 2-8, 0.2-0.8.
+export const TOUCH_CHOICE_SHARPNESS = 5;
+export const TOUCH_CHOICE_IQ_COEF = 0.5;
+
+// Starting weight of each option before value, usage and tendency move it.
+// [design] The main levers on passes, drives and shot timing. Only their ratios
+// matter; `pass` is shared across the teammates. Sane range 0.1-5 each.
+export const TOUCH_BASE_WEIGHT = { shoot: 0.65, drive: 2.2, pass: 2.4, hold: 8.0 } as const;
+// The player bringing the ball up sets the play before acting. [design] 1-5.
+export const TOUCH_INITIATE_HOLD_MULT = 3.2;
+// Someone who has driven into the paint is there to finish. [design] 1-6.
+export const TOUCH_FINISH_MULT = 8;
+// Before the set has reached the player it is for, nobody else looks for a shot
+// unless a defender is behind. [design] 0.1-1.
+export const TOUCH_EARLY_SHOT_MULT = 0.25;
+// The first pass looks for the player the set is for. [design] 1-8.
+export const TOUCH_SET_TARGET_MULT = 4;
+// Throwing it straight back is less likely than finding someone new. [design] 0.2-1.
+export const TOUCH_RETURN_PASS_MULT = 0.5;
+// Attacking again after being stopped in the same touch. [design] 0.1-1.
+export const TOUCH_REPEAT_DRIVE_MULT = 0.35;
+// What the set asks the primary player to do first: attack, or look for the
+// shot. [design] 1-3 each.
+export const TOUCH_SET_DRIVE_MULT = 1.6;
+export const TOUCH_SET_SHOOT_MULT = 1.5;
+// A player's drive weight follows how often they isolate or run pick-and-roll,
+// against the league average of the two (pool mean, 582 players). [design] coef 0-1.
+export const TOUCH_DRIVE_TENDENCY_MEAN = 0.229;
+export const TOUCH_DRIVE_TENDENCY_COEF = 0.6;
+// Cuts and dump-offs behind a beaten defender: a stand-in until S4.5. Weight of
+// a paint catch against a perimeter catch, for a player who cuts or rolls at the
+// league average rate (pool mean of the two frequencies). [design] 0.05-1.
+export const TOUCH_PAINT_CATCH_MULT = 0.35;
+export const TOUCH_PAINT_TENDENCY_MEAN = 0.164;
+
+// Drives: chance of each result for an average handler against an average
+// defender, moved by the rating gap (per 40 points). A drive is stopped in what
+// remains. [design] About 48 unstopped drives per team-game is the measured
+// volume. Sane ranges 0.1-0.4 for the bases, 0-0.3 for the coefficients.
+export const TOUCH_DRIVE_BEATEN_BASE = 0.24;
+export const TOUCH_DRIVE_BEATEN_COEF = 0.18;
+export const TOUCH_DRIVE_HALF_BASE = 0.32;
+export const TOUCH_DRIVE_HALF_COEF = 0.08;
+// Attacking a defender who is already late. [design] 0-0.3.
+export const TOUCH_DRIVE_ADVANTAGE_BONUS: Record<Advantage, number> = { none: 0, half: 0.08, beaten: 0.16 };
+export const TOUCH_DRIVE_CHANCE_MIN = 0.03;
+export const TOUCH_DRIVE_CHANCE_MAX = 0.60;
+
+// A quick swing with no advantage sometimes catches the defense moving.
+// [design] Held at most this long; chance 0-0.2.
+export const TOUCH_SWING_SECONDS = 1.5;
+export const TOUCH_SWING_CREATE_PROB = 0.10;
+
+// Make-probability bonus for a shot taken with an advantage, passed to
+// resolveShot as advantageBonus. Replaces ADVANTAGE_* in the half court.
+// [design] A clean look is worth 0.03-0.09.
+export const TOUCH_ADVANTAGE_SHOT_BONUS: Record<Advantage, number> = { none: 0, half: 0.02, beaten: 0.05 };
+
+// Losing the ball: a stand-in until S4.4 models the plays that cause it. Chance
+// per action for average players, sized so total turnovers stay near 14.5 per
+// team-game. [design] Bases 0.01-0.10. Skill (per 40 points of handling or
+// passing with IQ) and the defender's steal rating scale the base.
+export const TOUCH_LOSS_BASE = { pass: 0.030, drive: 0.045, hold: 0.004 } as const;
+export const TOUCH_LOSS_SKILL_COEF = 0.5;
+export const TOUCH_LOSS_STEAL_COEF = 0.4;
+export const TOUCH_LOSS_MULT_MIN = 0.3;
+export const TOUCH_LOSS_MULT_MAX = 2.0;
+// What a lost dribble was, when nobody stole it: the shares checkTurnover gives
+// these three types (0.30, 0.15, 0.15), rescaled to one. [design] Must sum to 1.
+export const TOUCH_HANDLING_ERRORS: readonly (readonly [TurnoverType, number])[] = [
+  ['out_of_bounds', 0.50], ['travel', 0.25], ['offensive_foul', 0.25],
+];
 
 // SUPERSEDED: coarse hand-set league averages, kept only for reference. The
 // calibration oracle is now the derived TARGETS table in

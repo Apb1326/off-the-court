@@ -1,7 +1,21 @@
 import { Player } from '@/models/player';
-import { PlayByPlayEvent, PossessionOutcome, PlayType, ShotZone } from '@/models/game';
+import { BallLocation, PlayByPlayEvent, PossessionOutcome, PlayType, ShotZone } from '@/models/game';
 import { SeededRNG } from '@/lib/rng';
 import { ClockState } from './clock';
+
+/**
+ * What a half-court possession keeps when it goes on after an offensive rebound
+ * or a non-penalty foul. Ignored once possessionNumber moves on.
+ */
+export interface TouchCarry {
+  possessionNumber: number;
+  /** Offensive player id -> the defender guarding them. */
+  matchups: ReadonlyMap<string, string>;
+  /** Where the next touch starts. */
+  start: BallLocation;
+  /** Who starts with the ball; unset means choose one. */
+  handlerId?: string;
+}
 
 export interface GameState {
   clock: ClockState;
@@ -19,7 +33,8 @@ export interface GameState {
   playByPlay: PlayByPlayEvent[];
   possessionNumber: number; // advanced by the game loop
   stepNumber: number;       // last step written; assigned only in appendEvent
-  rng: SeededRNG;
+  rng: SeededRNG;           // this possession's own stream; replaced by the game loop
+  touch?: TouchCarry;
   previousPossessionTurnover: boolean;
   previousPossessionLongRebound: boolean;
   homeMomentum: number; // live hot/cold swing, decays each possession
@@ -47,6 +62,17 @@ export interface GameState {
     zoneRimDeterrence: number;
     zoneSpacing: number;
   }) => void;
+  /** One call per half-court decision: what the handler believed and did. */
+  diagDecision?: (info: {
+    possessionNumber: number;
+    handlerId: string;
+    shotClock: number;
+    /** Points the handler expects from playing on, including any advantage. */
+    continueValue: number;
+    action: 'shoot' | 'drive' | 'pass' | 'hold';
+  }) => void;
+  /** The safety cap on decisions was reached, which is a bug. */
+  diagDecisionCap?: () => void;
   diagInitialSelection?: (info: Parameters<NonNullable<import('./index').GameDiagObserver['onInitialSelection']>>[0]) => void;
   diagPrimarySelection?: (info: Parameters<NonNullable<import('./index').GameDiagObserver['onPrimarySelection']>>[0]) => void;
 }
@@ -55,6 +81,13 @@ export interface PossessionResult {
   state: GameState;
   switchPossession: boolean;
   isDeadBall: boolean;
+}
+
+/** The same possession goes on, starting from here; its matchups hold. */
+export function carryPossession(state: GameState, start: BallLocation, handlerId?: string): void {
+  const matchups = state.touch?.possessionNumber === state.possessionNumber
+    ? state.touch.matchups : new Map<string, string>();
+  state.touch = { possessionNumber: state.possessionNumber, matchups, start, handlerId };
 }
 
 // --- Writing events ---------------------------------------------------------
@@ -131,7 +164,8 @@ export function addFoulStat(_state: GameState, _playerId: string): void {}
 export function addFreeThrowStats(_state: GameState, _playerId: string, _made: number, _attempted: number): void {}
 export function addAssistStat(_state: GameState, _playerId: string): void {}
 
-export function describeShotZone(zone: ShotZone): string {
+export function describeShotZone(zone: ShotZone, style?: PlayByPlayEvent['shotStyle']): string {
+  if (zone === 'short_midrange' && style === 'paint') return 'short shot in the paint';
   switch (zone) {
     case 'rim': return 'layup at the rim';
     case 'short_midrange': return 'short mid-range jumper';

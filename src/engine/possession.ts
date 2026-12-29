@@ -1,17 +1,16 @@
 import { Player } from '@/models/player';
 import { OffensiveSystem, DefensiveSystem } from '@/models/team';
-import { advanceClock, isShotClockViolation } from './clock';
+import { advanceClock } from './clock';
 import { resolveFreeThrows } from './shot';
 import { selectPlayType, selectPrimaryPlayer, checkTransitionOpportunity, explainPlayTypeSelection, getTransitionOpportunityChance } from './play-types';
-import { buildContext, clockUsageMultiplier, shouldIntentionalFoul } from './tactics';
+import { buildContext, shouldIntentionalFoul } from './tactics';
 import { rimProtection, defensivePressure } from './defense';
 import {
-  GameState, PossessionResult, addFoulStat, addFreeThrowStats, addScore, addTeamFoul, createEvent, updateState,
+  GameState, PossessionResult, addFoulStat, addFreeThrowStats, addScore, addTeamFoul, carryPossession, createEvent, updateState,
 } from './game-state';
+import { playTouches } from './touch/loop';
 import { playTransitionChain } from './transition-chain';
 import {
-  BASE_POSSESSION_TIME_MIN, BASE_POSSESSION_TIME_MAX,
-  TRANSITION_POSSESSION_TIME_MIN, TRANSITION_POSSESSION_TIME_MAX,
   NON_SHOOTING_FOUL_RATE, TEAM_FOUL_BONUS_THRESHOLD,
   COAST_LEAD_START, COAST_LEAD_FULL, COAST_SHOT_EFFORT_MAX,
 } from './constants';
@@ -112,6 +111,7 @@ export function simulatePossession(
     addTeamFoul(ns, !isHome, state.clock.quarter);
     ns.previousPossessionTurnover = false;
     ns.previousPossessionLongRebound = false;
+    carryPossession(ns, 'perimeter');
     return { state: ns, switchPossession: false, isDeadBall: true };
   }
 
@@ -142,30 +142,7 @@ export function simulatePossession(
     breakdown: explainPlayTypeSelection(offPlayers, offensiveSystem, situation),
   });
 
-  // Determine possession time, then stretch/shrink it for clock management.
-  // Cap at the shot clock remaining — after an offensive rebound only 14s are
-  // left, so a possession can't run the full 24 (which would otherwise produce
-  // a flood of phantom shot-clock violations).
-  const baseTime = isTransition
-    ? state.rng.nextInt(TRANSITION_POSSESSION_TIME_MIN, TRANSITION_POSSESSION_TIME_MAX)
-    : state.rng.nextInt(BASE_POSSESSION_TIME_MIN, BASE_POSSESSION_TIME_MAX);
-  const stretched = Math.round(baseTime * clockUsageMultiplier(ctx));
-  const possTime = Math.max(1, Math.min(state.clock.shotClock - 1, stretched));
-
-  // Advance clock
-  const newClock = advanceClock(state.clock, possTime);
-
-  // Check shot clock violation
-  if (isShotClockViolation(newClock) && newClock.gameClock > 0) {
-    const event = createEvent(state, newClock, playType, offPlayers[0], 'turnover',
-      `Shot clock violation by ${offPlayers[0].firstName} ${offPlayers[0].lastName}`);
-    event.turnoverType = 'shot_clock_violation';
-
-    const newState = updateState(state, newClock, event);
-    return { state: newState, switchPossession: true, isDeadBall: true };
-  }
-
-  // Select primary player and defender
+  // Who the play is for.
   const primaryPlayer = selectPrimaryPlayer(offPlayers, playType, state.rng);
   state.diagPrimarySelection?.({
     initialPlayType: playType,
@@ -173,8 +150,8 @@ export function simulatePossession(
     primaryPosition: primaryPlayer.position,
   });
 
-  return playTransitionChain(state, {
-    playType, primaryPlayer, possTime, newClock, offPlayers, defPlayers, isHome,
-    defensiveSystem, ctx, pressure, rimDeterrence, offMomentum, coastMod,
-  });
+  const shared = { playType, primaryPlayer, offPlayers, defPlayers, isHome, ctx, pressure, rimDeterrence, offMomentum, coastMod };
+  return isTransition
+    ? playTransitionChain(state, { ...shared, defensiveSystem })
+    : playTouches(state, shared);
 }

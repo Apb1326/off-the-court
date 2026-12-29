@@ -1,7 +1,7 @@
 import { Player, Position } from '@/models/player';
 import { Team } from '@/models/team';
 import { Game, GameResult, BoxScore, PlayByPlayEvent, ShotZone, PlayType } from '@/models/game';
-import { SeededRNG } from '@/lib/rng';
+import { SeededRNG, possessionSeed } from '@/lib/rng';
 import { ClockState, initClock, isEndOfPeriod, nextPeriod, isRegulationOver, resetShotClock } from './clock';
 import { accumulateFatigue, recoverFatigue } from './fatigue';
 import { GameState, simulatePossession } from './possession';
@@ -48,6 +48,10 @@ export interface GameDiagObserver {
     primaryPlayerId: string;
     primaryPosition: Position;
   }) => void;
+  /** Every half-court decision (see GameState.diagDecision). */
+  onDecision?: NonNullable<GameState['diagDecision']>;
+  /** The safety cap on decisions was reached: a bug. */
+  onDecisionCap?: NonNullable<GameState['diagDecisionCap']>;
   /** Every emitted event in stream order, including passes and non-terminal fouls. */
   onEvent?: (event: Readonly<PlayByPlayEvent>) => void;
 }
@@ -76,7 +80,8 @@ export function simulateGame(
   // Optional read-only diagnostic observer — see GameDiagObserver above.
   diag?: GameDiagObserver,
 ): SimulationResult {
-  const rng = new SeededRNG(seed);
+  // Setup only: form draws and the opening tip. Each possession has its own stream.
+  const setupRng = new SeededRNG(seed);
   const stats = new StatsAccumulator();
   // Players removed from the game by a forced exit — never re-enter.
   const disabledPlayers = new Set<string>();
@@ -124,7 +129,7 @@ export function simulateGame(
   const assignForm = (p: Player, homeEdge: number) => {
     const consistency = p.ratings.offensiveIQ / 80; // steadier players vary less
     const sd = 0.030 - consistency * 0.012; // ~0.018 (stars) to ~0.030 (role players)
-    shootingForm.set(p.id, clampForm(rng.nextGaussian() * sd + homeEdge));
+    shootingForm.set(p.id, clampForm(setupRng.nextGaussian() * sd + homeEdge));
   };
   for (const p of homePlayers) assignForm(p, HOME_COURT_FORM_EDGE);
   for (const p of awayPlayers) assignForm(p, 0);
@@ -143,7 +148,7 @@ export function simulateGame(
 
   let gameState: GameState = {
     clock: initClock(),
-    possessionTeamId: determineFirstPossession(homePlayers, awayPlayers, rng),
+    possessionTeamId: determineFirstPossession(homePlayers, awayPlayers, setupRng),
     homeTeamId: homeTeam.id,
     awayTeamId: awayTeam.id,
     homeLineup,
@@ -157,7 +162,7 @@ export function simulateGame(
     playByPlay: [],
     possessionNumber: 1,
     stepNumber: 0,
-    rng,
+    rng: new SeededRNG(possessionSeed(seed, 1)),
     previousPossessionTurnover: false,
     previousPossessionLongRebound: false,
     homeMomentum: 0,
@@ -165,6 +170,8 @@ export function simulateGame(
     diagShot: diag?.onShot,
     diagInitialSelection: diag?.onInitialSelection,
     diagPrimarySelection: diag?.onPrimarySelection,
+    diagDecision: diag?.onDecision,
+    diagDecisionCap: diag?.onDecisionCap,
   };
 
   let totalGameSeconds = 0;
@@ -209,8 +216,8 @@ export function simulateGame(
     }
     lastClockValue = gameState.clock.gameClock;
 
-    // Process every event this call added: completed passes, then the terminal
-    // event. Momentum decays each time it runs, so it moves once per call, off
+    // Process every event this call added: holds, drives and passes, then the
+    // terminal event. Momentum decays each time it runs, so it moves once per call, off
     // the terminal event, before any stat is recorded.
     const { playByPlay } = gameState;
     if (playByPlay.length > firstNewEvent) {
@@ -252,6 +259,7 @@ export function simulateGame(
     if (result.switchPossession || isEndOfPeriod(gameState.clock)) {
       gameState.possessionNumber++;
       gameState.stepNumber = 0;
+      gameState.rng = new SeededRNG(possessionSeed(seed, gameState.possessionNumber));
     }
 
     // Switch possession and reset shot clock
@@ -541,7 +549,11 @@ function recordEventStats(stats: StatsAccumulator, event: PlayByPlayEvent): void
       }
       break;
 
+    // Nothing to record: assists are credited on the make, not on the pass.
     case 'pass':
-      break; // assists are credited on the make, not on the pass
+    case 'hold':
+    case 'drive':
+    case 'end_of_period':
+      break;
   }
 }

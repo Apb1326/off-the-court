@@ -2,17 +2,18 @@ import { Player } from '@/models/player';
 import { PlayType, TurnoverType } from '@/models/game';
 import { DefensiveSystem } from '@/models/team';
 import { SeededRNG } from '@/lib/rng';
-import { ClockState, advanceClock } from './clock';
+import { advanceClock } from './clock';
 import { getEffectiveRating } from './fatigue';
 import { resolveShot } from './shot';
 import { selectShotZone, selectDefender } from './play-types';
 import { checkTurnover } from './turnover';
-import { GameContext, threePointBias } from './tactics';
+import { GameContext, clockUsageMultiplier, threePointBias } from './tactics';
 import { DefensivePressure, shouldDoubleTeam } from './defense';
 import { computeSpacing, openManWeight } from './spacing';
 import { GameState, PossessionResult, addTurnoverStats, appendEvent, createEvent, updateState } from './game-state';
 import { finishShot } from './shot-outcome';
 import {
+  TRANSITION_POSSESSION_TIME_MIN, TRANSITION_POSSESSION_TIME_MAX,
   SPACING_OPENNESS_COEF, MAX_EXTRA_PASSES, PLAY_TYPE_PASS_RATE, PASS_PROB_PASSING_COEF, PASS_PROB_SPACING_COEF,
   PASS_PROB_PRESSURE_COEF, DOUBLE_TEAM_PASS_PROB, PASS_TIME_MIN, PASS_TIME_MAX, MIN_CREATE_TIME,
   PASS_TURNOVER_BASE, PASS_TURNOVER_SKILL_COEF, PASS_TURNOVER_STEAL_COEF, PASS_TURNOVER_DT_MULT,
@@ -26,9 +27,6 @@ import {
 export interface ChainInput {
   playType: PlayType;
   primaryPlayer: Player;
-  /** Seconds the possession runs before the shot, and the clock after them. */
-  possTime: number;
-  newClock: ClockState;
   offPlayers: Player[];
   defPlayers: Player[];
   isHome: boolean;
@@ -47,9 +45,17 @@ export interface ChainInput {
  */
 export function playTransitionChain(state: GameState, input: ChainInput): PossessionResult {
   const {
-    playType, primaryPlayer, possTime, newClock, offPlayers, defPlayers, isHome,
+    playType, primaryPlayer, offPlayers, defPlayers, isHome,
     defensiveSystem, ctx, pressure, rimDeterrence, offMomentum, coastMod,
   } = input;
+
+  // Possession time, stretched or shrunk for clock management and capped at the
+  // shot clock remaining.
+  const baseTime = state.rng.nextInt(TRANSITION_POSSESSION_TIME_MIN, TRANSITION_POSSESSION_TIME_MAX);
+  const stretched = Math.round(baseTime * clockUsageMultiplier(ctx));
+  const possTime = Math.max(1, Math.min(state.clock.shotClock - 1, stretched));
+  const newClock = advanceClock(state.clock, possTime);
+
   const defender = selectDefender(defPlayers, primaryPlayer, state.rng, playType);
   const primaryFatigue = state.fatigue.get(primaryPlayer.id) ?? 0;
   const defFatigue = state.fatigue.get(defender.id) ?? 0;

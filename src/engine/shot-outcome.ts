@@ -1,10 +1,10 @@
 import { Player } from '@/models/player';
-import { PlayType, ShotZone } from '@/models/game';
+import { PlayByPlayEvent, PlayType, ShotZone } from '@/models/game';
 import { ClockState, resetShotClock } from './clock';
 import { POINTS_BY_ZONE } from './constants';
 import {
   GameState, PossessionResult, addAssistStat, addBlockStat, addFoulStat, addFreeThrowStats, addReboundStat,
-  addScore, addShotStats, addTeamFoul, createEvent, describeShotZone, updateState,
+  addScore, addShotStats, addTeamFoul, carryPossession, createEvent, describeShotZone, updateState,
 } from './game-state';
 import { resolveRebound } from './rebound';
 import { ShotResult, resolveFreeThrows } from './shot';
@@ -21,6 +21,8 @@ export interface TakenShot {
   eventPlayType: PlayType;
   /** Credited if the shot goes in. */
   assister?: Player;
+  /** Half-court touches only: how the shot came about. */
+  touch?: Pick<PlayByPlayEvent, 'ballLocation' | 'secondsHeld' | 'dribbles' | 'advantage' | 'shotStyle'>;
 }
 
 /** Everything after a resolved shot: the event, free throws, the rebound, and who has the ball next. */
@@ -31,7 +33,7 @@ export function finishShot(
   defPlayers: Player[],
   isHome: boolean,
 ): PossessionResult {
-  const { finisher, finisherFatigue, finisherDefender, shotZone, shotResult, shotClockState, eventPlayType, assister } = shot;
+  const { finisher, finisherFatigue, finisherDefender, shotZone, shotResult, shotClockState, eventPlayType, assister, touch } = shot;
   // Record FGA
   const newState: GameState = { ...state, clock: shotClockState };
 
@@ -39,6 +41,7 @@ export function finishShot(
     const desc = `${finisher.firstName} ${finisher.lastName}'s shot blocked by ${finisherDefender.firstName} ${finisherDefender.lastName}`;
     const event = createEvent(state, shotClockState, eventPlayType, finisher, 'missed_shot', desc);
     event.shotZone = shotZone;
+    Object.assign(event, touch);
     event.shotMade = false;
     event.blockPlayerId = finisherDefender.id;
 
@@ -59,6 +62,7 @@ export function finishShot(
 
     if (rebResult.type === 'offensive') {
       updatedState.clock = resetShotClock(updatedState.clock, false);
+      carryPossession(updatedState, 'paint', rebResult.rebounder?.id);
       return { state: updatedState, switchPossession: false, isDeadBall: false };
     }
     return { state: updatedState, switchPossession: true, isDeadBall: false };
@@ -72,6 +76,7 @@ export function finishShot(
     const desc = `${finisher.firstName} ${finisher.lastName} fouled on ${shotZone === 'rim' ? 'drive' : 'jumper'} by ${finisherDefender.firstName} ${finisherDefender.lastName}. FT: ${ftResult.made}/${ftResult.attempted}`;
     const event = createEvent(state, shotClockState, eventPlayType, finisher, 'foul', desc);
     event.shotZone = shotZone;
+    Object.assign(event, touch);
     event.foulPlayerId = finisherDefender.id;
     event.freeThrowsMade = ftResult.made;
     event.freeThrowsAttempted = ftResult.attempted;
@@ -91,7 +96,7 @@ export function finishShot(
 
   if (shotResult.made) {
     let totalPoints = shotResult.points;
-    let desc = `${finisher.firstName} ${finisher.lastName} makes ${describeShotZone(shotZone)}`;
+    let desc = `${finisher.firstName} ${finisher.lastName} makes ${describeShotZone(shotZone, touch?.shotStyle)}`;
 
     // The ONLY assist source is the chain: the player who threw the pass into
     // this make is credited. No pass → no assist (a self-created shot).
@@ -102,6 +107,7 @@ export function finishShot(
     const event = createEvent(state, shotClockState, eventPlayType, finisher,
       shotResult.fouled ? 'and_one' : 'made_shot', desc);
     event.shotZone = shotZone;
+    Object.assign(event, touch);
     event.shotMade = true;
     event.points = shotResult.points;
     if (assister) event.assistPlayerId = assister.id;
@@ -132,9 +138,10 @@ export function finishShot(
   }
 
   // Missed shot
-  const desc = `${finisher.firstName} ${finisher.lastName} misses ${describeShotZone(shotZone)}`;
+  const desc = `${finisher.firstName} ${finisher.lastName} misses ${describeShotZone(shotZone, touch?.shotStyle)}`;
   const event = createEvent(state, shotClockState, eventPlayType, finisher, 'missed_shot', desc);
   event.shotZone = shotZone;
+  Object.assign(event, touch);
   event.shotMade = false;
 
   const updatedState = updateState(newState, shotClockState, event);
@@ -156,6 +163,7 @@ export function finishShot(
 
   if (rebResult.type === 'offensive') {
     updatedState.clock = resetShotClock(updatedState.clock, false);
+    carryPossession(updatedState, 'paint', rebResult.rebounder?.id);
     return { state: updatedState, switchPossession: false, isDeadBall: false };
   }
   return { state: updatedState, switchPossession: true, isDeadBall: false };
