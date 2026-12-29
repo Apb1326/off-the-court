@@ -8,7 +8,7 @@
 import { readFile } from 'fs/promises';
 import path from 'path';
 import { GameDiagObserver, simulateGame } from '../src/engine';
-import { POINTS_BY_ZONE } from '../src/engine/constants';
+import { ASSIST_WINDOW_SECONDS, POINTS_BY_ZONE } from '../src/engine/constants';
 import { generateSchedule } from '../src/engine/schedule';
 import { SeededRNG } from '../src/lib/rng';
 import { PlayByPlayEvent, StatLine } from '../src/models/game';
@@ -26,8 +26,8 @@ const RULES = [
   'possession keeps one team and one quarter',
   'clocks never run backward; the shot clock resets only on an offensive rebound',
   'pass events carry only a passer and a different receiver, both on offense',
-  'the receiver of a pass acts next in the same possession',
-  'an assist is exactly the pass directly before the make',
+  'the receiver of a pass acts next, and whoever keeps the ball acts again',
+  'an assist is the last pass into the make, released within the assist window',
   'passes before each shot equal the engine\'s own pass count',
   'every steal has its cause, matching how the play is described',
   'every box-score line can be rebuilt from the stream',
@@ -48,6 +48,9 @@ const FORBIDDEN_ON_PASS: (keyof PlayByPlayEvent)[] = [
   'secondaryPlayerId', 'assistPlayerId', 'shotZone', 'shotMade', 'points', 'reboundPlayerId', 'reboundType',
   'foulPlayerId', 'freeThrowsMade', 'freeThrowsAttempted', 'turnoverType', 'stealPlayerId', 'stealCause', 'blockPlayerId',
 ];
+
+/** Steps that leave the ball live, so the same engine call goes on. */
+const isStep = (e: PlayByPlayEvent) => e.outcome === 'pass' || e.outcome === 'hold' || e.outcome === 'drive';
 
 type Line = Pick<StatLine, 'points' | 'fieldGoalsMade' | 'fieldGoalsAttempted' | 'threePointersMade' | 'threePointersAttempted'
   | 'freeThrowsMade' | 'freeThrowsAttempted' | 'offensiveRebounds' | 'defensiveRebounds' | 'rebounds'
@@ -100,6 +103,7 @@ function linesFromStream(events: PlayByPlayEvent[]): Map<string, Line> {
 
 function checkStream(events: PlayByPlayEvent[], teamOf: Map<string, string>, shotPassCounts: number[], where: string): void {
   let passRun = 0;
+  let caught: PlayByPlayEvent | undefined; // the last completed pass of this call
   let shots = 0;
   events.forEach((e, i) => {
     const prev = events[i - 1] as PlayByPlayEvent | undefined;
@@ -116,28 +120,39 @@ function checkStream(events: PlayByPlayEvent[], teamOf: Map<string, string>, sho
     }
     if (prev) check(3, e.quarter > prev.quarter || (e.quarter === prev.quarter && e.gameClock <= prev.gameClock), at);
 
-    if (prev?.outcome === 'pass') check(5, same && e.primaryPlayerId === prev.receiverPlayerId, at);
+    if (prev && isStep(prev)) {
+      check(5, same && e.primaryPlayerId === (prev.outcome === 'pass' ? prev.receiverPlayerId : prev.primaryPlayerId), at);
+    }
 
     if (e.outcome === 'pass') {
       check(4, e.receiverPlayerId !== undefined && e.receiverPlayerId !== e.primaryPlayerId
         && teamOf.get(e.primaryPlayerId) === e.possessionTeamId && teamOf.get(e.receiverPlayerId) === e.possessionTeamId
         && FORBIDDEN_ON_PASS.every((key) => e[key] === undefined), at);
       passRun++;
+      caught = e;
       return;
     }
     check(4, e.receiverPlayerId === undefined, at);
 
-    const passer = prev?.outcome === 'pass' ? prev.primaryPlayerId : undefined;
-    check(6, e.assistPlayerId === (e.shotMade ? passer : undefined), at);
+    if (e.outcome === 'hold' || e.outcome === 'drive') {
+      check(4, FORBIDDEN_ON_PASS.every((key) => e[key] === undefined), at);
+      return;
+    }
+
+    // Transition has no catch times yet, so any last pass counts there (until S4.5).
+    const inWindow = caught !== undefined
+      && (e.type === 'transition' || caught.gameClock - e.gameClock <= ASSIST_WINDOW_SECONDS + 1e-6);
+    check(6, e.assistPlayerId === (e.shotMade && inWindow ? caught!.primaryPlayerId : undefined), at);
 
     // Every resolved shot carries a zone, including a fouled miss.
     if (e.shotZone) check(7, shotPassCounts[shots++] === passRun, at);
     passRun = 0;
+    caught = undefined;
 
     check(8, (e.stealCause !== undefined) === (e.stealPlayerId !== undefined)
       && (e.stealCause === 'bad_pass') === e.description.includes('steals the pass'), at);
   });
-  check(5, events[events.length - 1].outcome !== 'pass', () => ({ where, last: events[events.length - 1] }));
+  check(5, !isStep(events[events.length - 1]), () => ({ where, last: events[events.length - 1] }));
   check(7, shots === shotPassCounts.length, () => ({ where, shots, expected: shotPassCounts.length }));
 }
 
@@ -187,7 +202,7 @@ async function main(): Promise<void> {
 
       checkStream(stream, teamOf, shotPassCounts, where);
       check(10, seen.length === stream.length && seen.every((e, i) => e === stream[i]), () => where);
-      check(10, calls === stream.filter((e) => e.outcome !== 'pass').length, () => where);
+      check(10, calls === stream.filter((e) => !isStep(e)).length, () => where);
 
       const rebuilt = linesFromStream(stream);
       const box = [...sim.boxScore.homeTeam.players, ...sim.boxScore.awayTeam.players];
