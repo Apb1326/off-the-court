@@ -30,6 +30,9 @@ spelled out there and are the commonly published tracking definitions.
 | Steal cause | Turnover type on the play-by-play row paired with the steal | `stealCause` on the steal event, `bad_pass` or `lost_ball` |
 | Usage | Possession-weighted usage rate over the three seasons | The usage rate stored on the player |
 | Leader's share | The season leader's total over the team's total in games the leader appeared in | Same rule |
+| Shooting foul on a make or a miss | A "Shooting" foul row, by the first free throw at the same period and clock: "1 of 1" is a make, "1 of 2" a missed two, "1 of 3" a missed three. A fouled miss is not a field-goal attempt | `and_one`, or a `foul` event with a shot zone |
+| Foul that gave free throws | A "Personal" or "Loose Ball" foul row with an opponent's free throw at the same period and clock | A `foul` event with free throws and no shot zone, intentional fouls left out |
+| Block by distance | A missed shot with a block row next to it, by the shot's listed distance in feet | The shot zone. Rim and short midrange together match 0-9 feet only roughly |
 | And-one | A made field goal followed by "Free Throw 1 of 1" by the same player within 10 seconds of game clock | The `and_one` outcome |
 
 ## Limits of the data
@@ -108,6 +111,30 @@ spelled out there and are the commonly published tracking definitions.
 | Secondary assists | 3.49 | 3.44 | 3.46 | 3.57 | VALIDATION |
 | Steals off a bad pass | 4.98 | 4.71 | 5.10 | 5.14 | ENFORCED |
 | Steals off a lost ball | 3.05 | 2.76 | 3.10 | 3.28 | VALIDATION |
+
+### Defense per team-game
+
+| Measure | Pooled | 2023-24 | 2024-25 | 2025-26 | Tier |
+|---|---|---|---|---|---|
+| Shooting fouls on a make | 2.35 | 2.42 | 2.25 | 2.37 | INFORMATIONAL |
+| Shooting fouls on a missed two | 7.33 | 7.13 | 7.20 | 7.66 | INFORMATIONAL |
+| Shooting fouls on a missed three | 0.32 | 0.26 | 0.33 | 0.38 | INFORMATIONAL |
+| Personal fouls away from a shot | 5.81 | 5.68 | 5.73 | 6.03 | INFORMATIONAL |
+| Loose-ball fouls | 1.24 | 1.11 | 1.19 | 1.42 | INFORMATIONAL |
+| Personal and loose-ball fouls that gave free throws | 1.58 | 1.47 | 1.49 | 1.78 | INFORMATIONAL |
+| Offensive fouls, charges included | 1.47 | 1.57 | 1.39 | 1.46 | INFORMATIONAL |
+| Turnovers: bad pass out of bounds | 1.66 | 1.60 | 1.68 | 1.71 | INFORMATIONAL |
+| Turnovers: other ball or player out of bounds | 1.15 | 1.09 | 1.16 | 1.20 | INFORMATIONAL |
+| Turnovers: travel, double dribble or carry | 0.71 | 0.83 | 0.70 | 0.61 | INFORMATIONAL |
+| Turnovers: shot clock | 0.69 | 0.66 | 0.74 | 0.67 | INFORMATIONAL |
+| Blocks, twos from 0-3 feet | 2.10 | 2.21 | 2.06 | 2.04 | INFORMATIONAL |
+| Blocks, twos from 4-9 feet | 2.11 | 2.19 | 2.10 | 2.04 | INFORMATIONAL |
+| Blocks, twos from 10 feet or more | 0.42 | 0.43 | 0.39 | 0.44 | INFORMATIONAL |
+| Blocks, threes | 0.32 | 0.31 | 0.33 | 0.30 | INFORMATIONAL |
+| Made twos that drew a shooting foul | 7.9% | 8.0% | 7.7% | 7.9% | INFORMATIONAL |
+| Unmade twos that drew a shooting foul, blocks left out | 27.7% | 26.6% | 27.5% | 28.8% | INFORMATIONAL |
+| Made threes that drew a shooting foul | 0.7% | 0.6% | 0.6% | 0.8% | INFORMATIONAL |
+| Unmade threes that drew a shooting foul, blocks left out | 1.4% | 1.2% | 1.4% | 1.6% | INFORMATIONAL |
 
 ### Per touch and per drive
 

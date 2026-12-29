@@ -27,7 +27,7 @@ import {
 } from '../src/data/nba/load';
 import { NBA_POSITION_FALLBACK, NBA_PRIMARY_POSITION_MAP } from '../src/data/nba/position-mapping';
 import { classifyShot } from '../src/data/nba/shot-classification';
-import type { ShotLine } from '../src/data/nba/types';
+import type { PbpActionRow, ShotLine } from '../src/data/nba/types';
 
 export const TOUCH_SEASONS = ['2023-24', '2024-25', '2025-26'] as const;
 /** The one minutes filter, applied to a single season, real or simulated. */
@@ -194,6 +194,31 @@ const VOLUME: [key: string, label: string, source: string][] = [
   ['secondaryAst', 'Secondary assists', 'passing.secondaryAst'],
 ];
 
+/** What defenders do, counted from play-by-play rows (S4.4). All INFORMATIONAL. */
+const DEFENSE: [key: string, label: string][] = [
+  ['foulMade', 'Shooting fouls on a make'],
+  ['foulMissedTwo', 'Shooting fouls on a missed two'],
+  ['foulMissedThree', 'Shooting fouls on a missed three'],
+  ['foulPersonal', 'Personal fouls away from a shot'],
+  ['foulLooseBall', 'Loose-ball fouls'],
+  ['foulPenalty', 'Personal and loose-ball fouls that gave free throws'],
+  ['foulOffensive', 'Offensive fouls, charges included'],
+  ['tovBadPassOut', 'Turnovers: bad pass out of bounds'],
+  ['tovBallOut', 'Turnovers: other ball or player out of bounds'],
+  ['tovTravel', 'Turnovers: travel, double dribble or carry'],
+  ['tovShotClock', 'Turnovers: shot clock'],
+  ['blk0to3', 'Blocks, twos from 0-3 feet'],
+  ['blk4to9', 'Blocks, twos from 4-9 feet'],
+  ['blkLongTwo', 'Blocks, twos from 10 feet or more'],
+  ['blkThree', 'Blocks, threes'],
+];
+const TURNOVER_KINDS: Record<string, string> = {
+  'Out of Bounds - Bad Pass Turnover': 'tovBadPassOut',
+  'Out of Bounds Lost Ball Turnover': 'tovBallOut', 'Step Out of Bounds Turnover': 'tovBallOut',
+  Traveling: 'tovTravel', 'Double Dribble': 'tovTravel', 'Discontinue Dribble': 'tovTravel', 'Palming Turnover': 'tovTravel',
+  'Shot Clock Turnover': 'tovShotClock',
+};
+
 /** Fixed before tuning. Anything absent here is INFORMATIONAL. */
 const TIERS: Record<string, { tier: 'ENFORCED' | 'VALIDATION'; floor: number }> = {
   'volume.frontCourtTouches': { tier: 'ENFORCED', floor: 8 },
@@ -240,6 +265,14 @@ function buildMeasures(): Measure[] {
   for (const [key, label] of VOLUME) push('Volume per team-game', `volume.${key}`, label, 'number', ratio(key, 'teamGames'));
   push('Volume per team-game', 'steals.badPass', 'Steals off a bad pass', 'number', ratio('badPassSteals', 'teamGames'));
   push('Volume per team-game', 'steals.lostBall', 'Steals off a lost ball', 'number', ratio('lostBallSteals', 'teamGames'));
+  for (const [key, label] of DEFENSE) push('Defense per team-game', `defense.${key}`, label, 'number', ratio(key, 'teamGames'));
+  for (const [value, family] of [[2, 'twos'], [3, 'threes']] as const) {
+    push('Defense per team-game', `foulRate.made.${value}`, `Made ${family} that drew a shooting foul`, 'share', ratio(`andOne${value}`, `made${value}`));
+    push('Defense per team-game', `foulRate.missed.${value}`, `Unmade ${family} that drew a shooting foul, blocks left out`, 'share', (c) => {
+      const fouled = get(c, value === 2 ? 'foulMissedTwo' : 'foulMissedThree');
+      return fouled / (fouled + get(c, `openMiss${value}`));
+    });
+  }
   push('Per touch and per drive', 'touch.seconds', 'Seconds per touch', 'number', ratio('possessionSeconds', 'touches'));
   push('Per touch and per drive', 'touch.dribbles', 'Dribbles per touch', 'number', ratio('dribbleTotal', 'touches'));
   push('Per touch and per drive', 'drive.shotShare', 'Drives ending in a shot', 'share', ratio('driveFga', 'drives'));
@@ -301,9 +334,46 @@ export const MEASURES = buildMeasures();
 
 // ------------------------------------------------------------ collection
 
+/**
+ * Fouls, turnovers and blocks. A foul's free throws share its period and clock;
+ * the first one says how many it earned and whether the shot went in.
+ */
+function collectDefense(rows: PbpActionRow[], c: Counts): void {
+  const sameTime = (a: PbpActionRow, b: PbpActionRow) => a.period === b.period && a.clockSeconds === b.clockSeconds;
+  rows.forEach((r, i) => {
+    if (r.actionType === 'Made Shot') add(c, `made${r.shotValue}`, 1);
+    else if (r.actionType === 'Missed Shot') {
+      const blocked = [rows[i - 1], rows[i + 1]].some((x) => x && sameTime(x, r) && / BLOCK \(/.test(x.description ?? ''));
+      const feet = r.shotDistance ?? 0;
+      if (blocked) add(c, r.shotValue === 3 ? 'blkThree' : feet <= 3 ? 'blk0to3' : feet <= 9 ? 'blk4to9' : 'blkLongTwo', 1);
+      else add(c, `openMiss${r.shotValue}`, 1);
+    } else if (r.actionType === 'Turnover') {
+      const kind = TURNOVER_KINDS[r.subType ?? ''];
+      if (kind) add(c, kind, 1);
+    } else if (r.actionType === 'Foul') {
+      const next: PbpActionRow[] = [];
+      for (let k = i + 1; k < rows.length && sameTime(rows[k], r); k++) next.push(rows[k]);
+      const first = next.find((x) => x.actionType === 'Free Throw' && / 1 of [123]$/.test(x.subType ?? '') && x.teamId !== r.teamId);
+      if (r.subType === 'Shooting') {
+        if (first?.subType === 'Free Throw 1 of 1') {
+          add(c, 'foulMade', 1);
+          const make = rows.slice(Math.max(0, i - 12), i + 12).find((x) =>
+            x.actionType === 'Made Shot' && sameTime(x, r) && x.personId === first.personId);
+          if (make) add(c, `andOne${make.shotValue}`, 1);
+        } else if (first?.subType === 'Free Throw 1 of 2') add(c, 'foulMissedTwo', 1);
+        else if (first?.subType === 'Free Throw 1 of 3') add(c, 'foulMissedThree', 1);
+      } else if (r.subType === 'Personal' || r.subType === 'Loose Ball') {
+        add(c, r.subType === 'Personal' ? 'foulPersonal' : 'foulLooseBall', 1);
+        if (first) add(c, 'foulPenalty', 1);
+      } else if (r.subType === 'Offensive' || r.subType === 'Offensive Charge') add(c, 'foulOffensive', 1);
+    }
+  });
+}
+
 function collectPlayByPlay(season: string, c: Counts): TeamLine[] {
   const lines = new Map<string, TeamLine>();
-  for (const key of ['teamGames', 'madeFg', 'andOnes', 'steals', 'badPassSteals', 'lostBallSteals']) add(c, key, 0);
+  for (const key of ['teamGames', 'madeFg', 'andOnes', 'steals', 'badPassSteals', 'lostBallSteals',
+    ...DEFENSE.map(([k]) => k), 'andOne2', 'andOne3', 'made2', 'made3', 'openMiss2', 'openMiss3']) add(c, key, 0);
   for (const gameId of listPbpGameIds(season)) {
     add(c, 'teamGames', 2);
     const rows = loadPbpGame(season, gameId).rows;
@@ -314,6 +384,7 @@ function collectPlayByPlay(season: string, c: Counts): TeamLine[] {
       const id = String(personId);
       return team.get(id) ?? team.set(id, { points: 0, steals: 0 }).get(id)!;
     };
+    collectDefense(rows, c);
     let lastMade: { personId: number | null; period: number; clock: number } | null = null;
     rows.forEach((r, i) => {
       const description = r.description ?? '';
@@ -648,6 +719,9 @@ function renderReport(t: TouchTargets, e: EventSummary, versions: string[]): str
   L.push('| Steal cause | Turnover type on the play-by-play row paired with the steal | `stealCause` on the steal event, `bad_pass` or `lost_ball` |');
   L.push('| Usage | Possession-weighted usage rate over the three seasons | The usage rate stored on the player |');
   L.push("| Leader's share | The season leader's total over the team's total in games the leader appeared in | Same rule |");
+  L.push('| Shooting foul on a make or a miss | A "Shooting" foul row, by the first free throw at the same period and clock: "1 of 1" is a make, "1 of 2" a missed two, "1 of 3" a missed three. A fouled miss is not a field-goal attempt | `and_one`, or a `foul` event with a shot zone |');
+  L.push('| Foul that gave free throws | A "Personal" or "Loose Ball" foul row with an opponent\'s free throw at the same period and clock | A `foul` event with free throws and no shot zone, intentional fouls left out |');
+  L.push('| Block by distance | A missed shot with a block row next to it, by the shot\'s listed distance in feet | The shot zone. Rim and short midrange together match 0-9 feet only roughly |');
   L.push('| And-one | A made field goal followed by "Free Throw 1 of 1" by the same player within 10 seconds of game clock | The `and_one` outcome |', '');
 
   L.push('## Limits of the data', '');
