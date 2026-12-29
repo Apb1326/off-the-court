@@ -1,6 +1,6 @@
 /** Read-only assist-definition measurements from GameDiagObserver.onShot.
- * The scorekeeper-aligned proxy needs initial action and pass provenance that
- * is deliberately absent from persisted PlayByPlayEvent records. */
+ * Passes are in the PlayByPlayEvent stream, but the scorekeeper-aligned proxy
+ * also needs the shooter's own action (terminalPlayType), which is not. */
 import { PlayType, ShotZone } from '../src/models/game';
 
 export const ASSIST_ZONES: readonly ShotZone[] = [

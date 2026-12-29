@@ -48,7 +48,7 @@ export interface GameDiagObserver {
     primaryPlayerId: string;
     primaryPosition: Position;
   }) => void;
-  /** Every emitted event, including non-terminal fouls for denominator auditing. */
+  /** Every emitted event in stream order, including passes and non-terminal fouls. */
   onEvent?: (event: Readonly<PlayByPlayEvent>) => void;
 }
 
@@ -155,6 +155,8 @@ export function simulateGame(
     shootingForm,
     teamFouls: { home: [0, 0, 0, 0], away: [0, 0, 0, 0] },
     playByPlay: [],
+    possessionNumber: 1,
+    stepNumber: 0,
     rng,
     previousPossessionTurnover: false,
     previousPossessionLongRebound: false,
@@ -175,6 +177,7 @@ export function simulateGame(
     const offSystem = isHome ? homeTeam.offensiveSystem : awayTeam.offensiveSystem;
     const defSystem = isHome ? awayTeam.defensiveSystem : homeTeam.defensiveSystem;
 
+    const firstNewEvent = gameState.playByPlay.length;
     const result = simulatePossession(gameState, playerMap, offSystem, defSystem);
     gameState = result.state;
 
@@ -206,21 +209,25 @@ export function simulateGame(
     }
     lastClockValue = gameState.clock.gameClock;
 
-    // Process stat events from play-by-play
-    const lastEvent = gameState.playByPlay[gameState.playByPlay.length - 1];
-    if (lastEvent) {
-      updateMomentum(gameState, isHome, lastEvent);
-      recordEventStats(stats, lastEvent);
-      diag?.onEvent?.(lastEvent);
+    // Process every event this call added: completed passes, then the terminal
+    // event. Momentum decays each time it runs, so it moves once per call, off
+    // the terminal event, before any stat is recorded.
+    const { playByPlay } = gameState;
+    if (playByPlay.length > firstNewEvent) {
+      updateMomentum(gameState, isHome, playByPlay[playByPlay.length - 1]);
+    }
+    for (let i = firstNewEvent; i < playByPlay.length; i++) {
+      const event = playByPlay[i];
+      recordEventStats(stats, event);
+      diag?.onEvent?.(event);
       // Mirror the foul into the live foul map so checkSubstitutions can foul a
       // player out. Box-score fouls are still derived from the event stream in
       // recordEventStats above; this is the in-game state, not a second stats
       // system. Keyed on foulPlayerId so every foul-bearing outcome (shooting,
-      // and-one, intentional, penalty, non-shooting) counts exactly once — each
-      // possession emits a single event, so this runs once per emitted foul.
-      if (lastEvent.foulPlayerId) {
-        const foulerId = lastEvent.foulPlayerId;
-        gameState.fouls.set(foulerId, (gameState.fouls.get(foulerId) ?? 0) + 1);
+      // and-one, intentional, penalty, non-shooting) counts exactly once: each
+      // new event is visited once, and only terminal events carry a foul.
+      if (event.foulPlayerId) {
+        gameState.fouls.set(event.foulPlayerId, (gameState.fouls.get(event.foulPlayerId) ?? 0) + 1);
       }
     }
 
@@ -239,6 +246,12 @@ export function simulateGame(
         Math.abs(gameState.homeScore - gameState.awayScore),
         starterOutSubs,
       );
+    }
+
+    // An offensive rebound or a non-penalty foul continues the same possession.
+    if (result.switchPossession || isEndOfPeriod(gameState.clock)) {
+      gameState.possessionNumber++;
+      gameState.stepNumber = 0;
     }
 
     // Switch possession and reset shot clock
@@ -527,5 +540,8 @@ function recordEventStats(stats: StatsAccumulator, event: PlayByPlayEvent): void
         stats.recordFreeThrows(event.primaryPlayerId, event.freeThrowsMade ?? 0, event.freeThrowsAttempted);
       }
       break;
+
+    case 'pass':
+      break; // assists are credited on the make, not on the pass
   }
 }

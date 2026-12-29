@@ -87,7 +87,8 @@ export type PossessionOutcome =
   | 'turnover'
   | 'foul'
   | 'and_one'
-  | 'end_of_period';
+  | 'end_of_period'
+  | 'pass'; // a completed pass; never ends a possession
 
 export type TurnoverType =
   | 'steal'
@@ -97,7 +98,18 @@ export type TurnoverType =
   | 'out_of_bounds'
   | 'shot_clock_violation';
 
+/** What took the ball: a pass picked off, or a strip of the ball handler. */
+export type StealCause = 'bad_pass' | 'lost_ball';
+
 export interface PlayByPlayEvent {
+  /**
+   * Goes up when the ball changes teams or a new period starts. An offensive
+   * rebound or a non-penalty foul keeps the same possession.
+   */
+  possessionNumber: number;
+  /** 1-based order of this event within its possession. */
+  stepNumber: number;
+
   quarter: number;
   gameClock: number; // seconds remaining in quarter
   shotClock: number;
@@ -107,6 +119,8 @@ export interface PlayByPlayEvent {
   primaryPlayerId: string;
   secondaryPlayerId?: string;
   assistPlayerId?: string;
+  /** Pass events only: who caught it. The passer is primaryPlayerId. */
+  receiverPlayerId?: string;
 
   outcome: PossessionOutcome;
   shotZone?: ShotZone;
@@ -122,6 +136,8 @@ export interface PlayByPlayEvent {
 
   turnoverType?: TurnoverType;
   stealPlayerId?: string;
+  /** Set exactly when stealPlayerId is. */
+  stealCause?: StealCause;
   blockPlayerId?: string;
 
   homeScore: number;

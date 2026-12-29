@@ -40,6 +40,8 @@ export interface GameState {
   shootingForm: Map<string, number>; // per-game hot/cold shooting modifier
   teamFouls: { home: number[]; away: number[] }; // per-quarter fouls
   playByPlay: PlayByPlayEvent[];
+  possessionNumber: number; // advanced by the game loop
+  stepNumber: number;       // last step written; assigned only in appendEvent
   rng: SeededRNG;
   previousPossessionTurnover: boolean;
   previousPossessionLongRebound: boolean;
@@ -256,6 +258,7 @@ export function simulatePossession(
     event.turnoverType = turnoverResult.type;
     if (turnoverResult.stealBy) {
       event.stealPlayerId = turnoverResult.stealBy.id;
+      event.stealCause = 'lost_ball'; // checkTurnover models a strip of the handler
     }
 
     const newState = updateState(state, newClock, event);
@@ -284,7 +287,7 @@ export function simulatePossession(
   let assister: Player | undefined; // the player who threw the pass into the shot
   let advantageBonus = 0;           // accumulated, advantage-driven shot-quality bonus
   let passSeconds = 0;              // shot-clock burned by the extra passes
-  let passCount = 0;                // completed extra passes (diagnostic provenance only)
+  const passes: CompletedPass[] = []; // completed passes, written out just before the terminal event
 
   // A double-team is two-on-the-ball, so it IS a live advantage; otherwise a real
   // drive (rim pressure that collapses the help) creates one more often than a
@@ -317,7 +320,8 @@ export function simulatePossession(
     if (!state.rng.nextBool(passProb)) break;
 
     // Each extra pass burns a couple seconds of shot clock.
-    passSeconds += state.rng.nextInt(PASS_TIME_MIN, PASS_TIME_MAX);
+    const thisPassSeconds = state.rng.nextInt(PASS_TIME_MIN, PASS_TIME_MAX);
+    passSeconds += thisPassSeconds;
 
     // Bad-pass / steal risk on the pass itself — small, centered on passer skill
     // and the best defender's hands; a kick-out out of a double-team is riskier.
@@ -334,7 +338,8 @@ export function simulatePossession(
       // The pass is lost. Half-ish of forced giveaways are steals (the defender's
       // hands), the rest a bad pass out of bounds.
       const stolen = state.rng.nextBool(Math.min(TURNOVER_STEAL_CAP, TURNOVER_STEAL_BASE + stealNorm * TURNOVER_STEAL_RATING_COEF));
-      const toClock = advanceClock(state.clock, Math.min(state.clock.shotClock - 1, possTime));
+      const toElapsed = Math.min(state.clock.shotClock - 1, possTime);
+      const toClock = advanceClock(state.clock, toElapsed);
       const toType: TurnoverType = stolen ? 'steal' : 'bad_pass';
       const desc = stolen
         ? `${stealer.firstName} ${stealer.lastName} steals the pass from ${finisher.firstName} ${finisher.lastName}`
@@ -343,7 +348,11 @@ export function simulatePossession(
       // semantics); shot math still uses the physical finisher action.
       const event = createEvent(state, toClock, playType, finisher, 'turnover', desc);
       event.turnoverType = toType;
-      if (stolen) event.stealPlayerId = stealer.id;
+      if (stolen) {
+        event.stealPlayerId = stealer.id;
+        event.stealCause = 'bad_pass';
+      }
+      appendPasses(state, passes, playType, toElapsed);
       const ns = updateState(state, toClock, event);
       addTurnoverStats(ns, finisher.id, stolen ? stealer.id : undefined);
       ns.previousPossessionTurnover = true;
@@ -367,7 +376,7 @@ export function simulatePossession(
       advantageActive = state.rng.nextBool(ADVANTAGE_CREATE_PROB);
     }
 
-    passCount++;
+    passes.push({ passer: finisher, receiver, seconds: thisPassSeconds });
     assister = finisher; // the thrower of THIS pass; overwritten only if a later pass lands the shot
     finisher = receiver;
     finisherDefender = selectDefender(defPlayers, receiver, state.rng, 'spot_up');
@@ -441,7 +450,7 @@ export function simulatePossession(
   state.diagShot?.({
     initialPlayType: playType,
     terminalPlayType: finisherPlayType,
-    passCount,
+    passCount: passes.length,
     initialDoubled: doubleTeamed,
     advantageCashed: advantageBonus > 0,
     zone: shotZone,
@@ -453,6 +462,8 @@ export function simulatePossession(
     zoneRimDeterrence: rimDeterrence,
     zoneSpacing: spacing,
   });
+
+  appendPasses(state, passes, playType, shotElapsed);
 
   // Record FGA
   const newState: GameState = { ...state, clock: shotClockState };
@@ -626,6 +637,28 @@ function selectReceiverPlayType(receiver: Player, rng: SeededRNG): PlayType {
   return rng.weightedChoice(types, weights);
 }
 
+interface CompletedPass {
+  passer: Player;
+  receiver: Player;
+  seconds: number; // drawn in the chain: from this release to the next event
+}
+
+// Writes the chain's completed passes, just before the terminal event they lead
+// to. Record-keeping only: no RNG, and the game clock is not advanced. Times are
+// counted back from the terminal event, so the last pass sits its own drawn
+// seconds before the shot; with little time left, early passes can share a time.
+function appendPasses(state: GameState, passes: CompletedPass[], playType: PlayType, terminalElapsed: number): void {
+  let secondsBack = passes.reduce((sum, p) => sum + p.seconds, 0);
+  for (const { passer, receiver, seconds } of passes) {
+    const clock = advanceClock(state.clock, Math.max(0, terminalElapsed - secondsBack));
+    const event = createEvent(state, clock, playType, passer, 'pass',
+      `${passer.firstName} ${passer.lastName} passes to ${receiver.firstName} ${receiver.lastName}`);
+    event.receiverPlayerId = receiver.id;
+    appendEvent(state, event);
+    secondsBack -= seconds;
+  }
+}
+
 // Helper functions for updating game state
 function createEvent(
   state: GameState,
@@ -636,6 +669,8 @@ function createEvent(
   description: string,
 ): PlayByPlayEvent {
   return {
+    possessionNumber: state.possessionNumber,
+    stepNumber: 0, // assigned by appendEvent
     quarter: clock.quarter,
     gameClock: Math.max(0, clock.gameClock),
     shotClock: Math.max(0, clock.shotClock),
@@ -649,13 +684,19 @@ function createEvent(
   };
 }
 
+// The only place an event enters the stream, so every one gets a step number.
+function appendEvent(state: GameState, event: PlayByPlayEvent): void {
+  event.stepNumber = ++state.stepNumber;
+  state.playByPlay.push(event);
+}
+
 function updateState(state: GameState, clock: ClockState, event: PlayByPlayEvent): GameState {
   // Fatigue is mutated in place by the main game loop, so the shared map carries
   // through unchanged — no per-event copy needed. The play-by-play is only ever
   // read forward (and discarded with its predecessor state each possession), so
   // append in place instead of rebuilding the array every event (was O(n^2) over
   // a game).
-  state.playByPlay.push(event);
+  appendEvent(state, event);
   return { ...state, clock };
 }
 
