@@ -179,6 +179,25 @@ async function main(): Promise<void> {
     check('a short-handed defense covers everyone', offense.every((p) => defense.slice(1).some((d) => d.id === four.get(p.id))), () => seed);
   }
 
+  // Any five against any five, then a substitution on each side: a center guards a
+  // guard only when every bigger player already has a center on them.
+  const isGuard = (p: Player) => p.position === 'PG' || p.position === 'SG';
+  for (let seed = 1; seed <= 2000; seed++) {
+    const rng = new SeededRNG(seed);
+    const drawn = new Set<Player>();
+    while (drawn.size < 12) drawn.add(players[rng.nextInt(0, players.length - 1)]);
+    const pool = [...drawn];
+    const standing = new Map<string, string>();
+    for (const shift of [0, 1]) {
+      const attackers = pool.slice(shift, shift + 5), defenders = pool.slice(6 + shift, 11 + shift);
+      const pairs = assignMatchups(attackers, defenders, standing, rng);
+      const onCenter = (p: Player) => defenders.find((d) => d.id === pairs.get(p.id))!.position === 'C';
+      check('centers stay off guards', !attackers.some((p) => isGuard(p) && onCenter(p))
+        || attackers.every((p) => isGuard(p) || onCenter(p)), () => ({ seed, shift }));
+      check('the trade keeps one defender each', new Set(pairs.values()).size === 5, () => ({ seed, shift }));
+    }
+  }
+
   // Short-handed games finish: five-man rosters that lose players for good.
   for (let seed = 1; seed <= 10; seed++) {
     const exits = new Map([[offense[0].id, 300], [offense[1].id, 900], [defense[2].id, 600]]);

@@ -18,7 +18,9 @@ export function pickByRoll(weights: readonly number[], roll: number): number {
  * next while both players are on the floor; once a defender moves on, a scorer
  * who returns does not take them back. Anyone left over is matched in order of
  * usage, so the best scorers draw first from the defenders still free. A
- * short-handed defense has someone take two.
+ * short-handed defense has someone take two. Last, a center left on a guard
+ * trades with a teammate, so the plan never starts from that mismatch when a
+ * bigger player is there to guard.
  *
  * One roll is drawn per offensive player, whether or not they need it.
  */
@@ -51,7 +53,32 @@ export function assignMatchups(
     taken.add(defender.id);
   }
 
+  keepCentersOffGuards(offense, defense, matchups);
+
   for (const [attacker, defender] of standing) if (taken.has(defender)) standing.delete(attacker);
   for (const [attacker, defender] of matchups) standing.set(attacker, defender);
   return matchups;
+}
+
+const isGuard = (p: Player) => p.position === 'PG' || p.position === 'SG';
+
+/** Trades each center on a guard for the teammate that leaves both pairs fitting best. No rolls. */
+function keepCentersOffGuards(offense: Player[], defense: Player[], matchups: Map<string, string>): void {
+  const byId = new Map(defense.map((d) => [d.id, d]));
+  const guarding = (p: Player) => byId.get(matchups.get(p.id)!)!;
+  for (const guard of offense.filter(isGuard)) {
+    const center = guarding(guard);
+    if (center.position !== 'C') continue;
+    let best: Player | undefined;
+    let bestFit = -1;
+    for (const p of offense) {
+      if (isGuard(p) || guarding(p).position === 'C') continue;
+      const pair = [center, guarding(p)];
+      const fit = matchupWeights(pair, p)[0] * matchupWeights(pair, guard)[1];
+      if (fit > bestFit) [best, bestFit] = [p, fit];
+    }
+    if (!best) continue;
+    matchups.set(guard.id, guarding(best).id);
+    matchups.set(best.id, center.id);
+  }
 }

@@ -148,11 +148,11 @@ Half-court gate, bands fixed before tuning. Eight tuning rounds on seed 2026:
 
 | Measure, per team-game unless noted | Accept | 2026 | 7 | 42 | 123 |
 |---|---|---:|---:|---:|---:|
-| Passes per half-court possession, before a rebound | 2.10–2.50 | 2.14 | 2.14 | 2.14 | 2.14 |
-| Half-court possessions with no pass | 9–18% | 16.9% | 16.8% | 16.8% | 17.0% |
-| Half-court passes | 160–189 | 179.4 | 179.9 | 179.8 | 179.3 |
-| Front-court touches outside transition | 187–211 | 196.0 | 196.7 | 196.4 | 196.0 |
-| Possessions | 99–105 | 103.4 | 103.7 | 103.7 | 103.6 |
+| Passes per half-court possession, before a rebound | 2.10–2.50 | 2.14 | 2.14 | 2.13 | 2.13 |
+| Half-court possessions with no pass | 9–18% | 17.0% | 17.0% | 17.0% | 17.1% |
+| Half-court passes | 160–189 | 179.5 | 179.4 | 179.3 | 179.0 |
+| Front-court touches outside transition | 187–211 | 196.2 | 196.0 | 196.0 | 195.8 |
+| Possessions | 99–105 | 103.6 | 103.7 | 103.6 | 103.7 |
 
 The other three seeds were checked twice. Round 7 passed on all four, but reading the sample
 games showed players dribbling in place for most of a possession and centers bringing the ball
@@ -174,13 +174,18 @@ all of them:
 - Position now weighs on who brings the ball up (centers 1%, down from 5%).
 - Foul, block and turnover wording says what happened.
 
-They cost the profile six stats (19 out before, 25 now). With the dead-ball rule alone,
+They cost the profile six stats (19 out before, 25 after). With the dead-ball rule alone,
 fast breaks fell to 16.5% of possessions and points stood at 114.7. Re-measuring the rate put
 fast breaks back at 20.0% (target 19.7%), and with the small finishing change that gave
 points 118.4 and pace 103.4. The lower total had come from too few fast breaks. Nothing was
 tuned to hide it; S4.7 owns the total. No gate band moved.
-Known and left alone: a center can still draw a guard, and now keeps the assignment
-until someone is substituted (S4.4).
+
+**Centers off guards.** Matching one scorer at a time could leave the center on a guard, and
+a substitution could do the same. A center in that spot now trades with the teammate that
+leaves both pairs fitting best (0.15% of guards start with a center on them, down from 4.7%;
+the rest have no bigger player to trade onto). It goes by listed position, so big men listed
+as forwards (Holmgren, Hartenstein, Hayes) can still draw a guard. Points 118.4 and pace
+103.6; 24 profile stats out.
 
 | Round | Passes per possession | No pass | Passes | Touches | Pace | Points | Main change |
 |---|---:|---:|---:|---:|---:|---:|---|
@@ -193,11 +198,12 @@ until someone is substituted (S4.4).
 | 7 | 2.13 | 14.9% | 174 | 190 | 100.5 | 113.6 | longer holds |
 | 8 | 2.18 | 15.4% | 178 | 195 | 101.0 | 114.0 | repeated holds fade, better handlers bring it up |
 | review fixes | 2.14 | 16.9% | 179 | 196 | 103.4 | 118.4 | six fixes above; finish weight 8 to 7 |
+| centers off guards | 2.14 | 17.0% | 179 | 196 | 103.6 | 118.4 | no tuning |
 
 | Check | Result |
 |---|---|
-| profile stdout (branch only) | FAIL, 25 of 32 out; SHA-256 `114de25d8516b0f0665194e3a8da1f26f75f68ae0e9d37ed61b5633c155913b4` |
-| calibrate stdout (branch only) | exit 0; SHA-256 `5e39c829b25386d4db431e80967d8edf2aaa11114c76ed7558657272f5b95372` |
+| profile stdout (branch only) | FAIL, 24 of 32 out; SHA-256 `0b365087544942a034600820665aba3b3df3fbab23c5c5fbfdfa186df2441dd5` |
+| calibrate stdout (branch only) | exit 0; SHA-256 `a5f95b0c1944c37053aca1f57ad588eeff886c9fc5f1001f2189111f8ff85bce` |
 | `test-touch-loop.ts` (new) | PASS; fails as it should when a perimeter catch may shoot at the rim, when possessions share one random stream, or when any of the reviewed bugs it covers is put back |
 | `test-event-stream.ts` (rules 3, 5, 6, 7 and 10 updated) | PASS on 400 games, and on 3,600 in a wider run |
 | typecheck, determinism, spacing A/B, defense A/B, coasting, foul-out, forced exits, season, injuries, saves, migration, S3.b1 and S3.b2 harnesses, target, lineup and league `--check` | PASS |
