@@ -6,7 +6,7 @@
 
 Simulate every touch, the way OOTP simulates every pitch. Each pass, drive, strip and shot happens because of the players involved, and the box score is counted from those events.
 
-The engine this replaces (`src/engine/possession.ts`) allows at most `MAX_EXTRA_PASSES = 2` passes, makes nearly all its turnovers in one check before the chain starts, and emits one event per possession. Real teams make about 285 passes a game.
+The engine this replaces (`src/engine/possession.ts`) allows at most `MAX_EXTRA_PASSES = 2` passes, makes nearly all its turnovers in one check before the chain starts, and, before S4.2, emitted one event per possession. Real teams make about 285 passes a game.
 
 **Success means:**
 
@@ -81,7 +81,9 @@ Each touch draws a fixed set of rolls in a fixed order. A change inside one poss
 
 Notes for later phases:
 
-- **S4.2:** steals need a cause on the event, bad pass or lost ball. Today's event type has none.
+- **S4.3:** `PlayByPlayEvent` now carries `possessionNumber`, `stepNumber`, `receiverPlayerId` and `stealCause`, and `scripts/test-event-stream.ts` holds the contract. Today's pass times are counted back from the shot; the running clock replaces that.
+- **S4.4:** the current engine makes 0.41 stolen passes and 7.68 strips per team-game, against 4.98 and 3.05 in the NBA. Nearly every steal comes from the single check before the chain starts.
+- **S4.5:** after an offensive rebound, today's next action can start with any teammate, not the rebounder.
 - **S4.3:** front-court touches include transition, so they cannot be judged until the whole engine exists. For the half court alone, about 60% of passes, or 171 per team-game, is the planning figure. Usage must shape who receives the ball and who shoots, not only who starts the play.
 - **S4.3:** short-midrange shots need a jumper or paint label. The 10-foot line that defines pull-ups and catch-and-shoot cuts through that zone; 31% of its attempts are from 10 feet or more.
 - **S4.4:** fix how openness maps to the four defender-distance bands in `constants.ts` before tuning.

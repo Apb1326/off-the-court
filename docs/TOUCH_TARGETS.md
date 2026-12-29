@@ -27,7 +27,7 @@ spelled out there and are the commonly published tracking definitions.
 | Potential assist | A pass to a teammate who shoots within 1 dribble of receiving it (glossary) | Same rule: the last pass before a shot taken with at most 1 dribble, made or missed |
 | Secondary assist | A pass to a player who records an assist within 1 second and without dribbling (glossary) | Same rule |
 | Defender distance | Distance to the closest defender at release | The openness state of the shot, mapped to the four distance bands. The mapping is fixed before tuning |
-| Steal cause | Turnover type on the play-by-play row paired with the steal | A cause on the steal event, bad pass or lost ball. The current event type has no such field |
+| Steal cause | Turnover type on the play-by-play row paired with the steal | `stealCause` on the steal event, `bad_pass` or `lost_ball` |
 | Usage | Possession-weighted usage rate over the three seasons | The usage rate stored on the player |
 | Leader's share | The season leader's total over the team's total in games the leader appeared in | Same rule |
 | And-one | A made field goal followed by "Free Throw 1 of 1" by the same player within 10 seconds of game clock | The `and_one` outcome |

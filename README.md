@@ -24,7 +24,7 @@ The design goal is that **roster construction matters**. Five high-usage scorers
 
 **Deterministic RNG.** All randomness flows through `SeededRNG` (`lib/rng.ts`, a mulberry32-style generator). The same seed produces a byte-identical game — box score and full play-by-play. This is what makes calibration and regression testing possible. `Math.random()` is never used in simulation code.
 
-**Stats derived from events.** The possession code contains intentional no-op `addXStats` stubs; the real accounting happens in `engine/index.ts`, where `recordEventStats` walks the `PlayByPlayEvent` stream and drives the `StatsAccumulator`. The event stream is the single source of truth for the box score.
+**Stats derived from events.** The possession code contains intentional no-op `addXStats` stubs; the real accounting happens in `engine/index.ts`, where `recordEventStats` walks the `PlayByPlayEvent` stream and drives the `StatsAccumulator`. The event stream is the single source of truth for the box score. It holds every completed pass as well as each outcome, numbered by possession and step; passes record no stats.
 
 **Calibration discipline.** The engine is tuned against real NBA distributions. `npm run profile` is the acceptance test: it simulates a season and checks the per-team-per-game profile against empirically derived league targets with derived tolerance bands — the targets come from real stats.nba.com data (`data/nba/normalized/`, 2023-24..2025-26 pooled) via `npx tsx scripts/derive-league-targets.ts`, with full provenance in [docs/LEAGUE_TARGETS.md](docs/LEAGUE_TARGETS.md) — and exits non-zero on any enforced failure. `npm run calibrate` is a separate, deterministic **historical drift comparison** against six decades of games by era; its benchmark ends in 2015, so a modern-tuned engine sits above its recent-era rows by design — it informs, it doesn't pass or fail a change. Non-engine work must leave both outputs byte-identical.
 
@@ -59,6 +59,7 @@ Run directly with `tsx` (not wired to npm), each requires a populated `data/`:
 | Command | Purpose |
 |---------|---------|
 | `tsx scripts/test-determinism.ts` | Asserts same seed → identical box score + play-by-play hash |
+| `tsx scripts/test-event-stream.ts` | Asserts the play-by-play is ordered and connected (passes, assists, steal causes) and that every box-score line can be rebuilt from it |
 | `tsx scripts/test-spacing-ab.ts` | A/B: same star with four shooters vs. four non-shooters; asserts a material rim-rate and TS% gain (exits non-zero if not met) |
 | `tsx scripts/test-defense-ab.ts` | Defensive-versatility A/B |
 | `tsx scripts/calibrate-spacing.ts` | Derives spacing and defensive-versatility baselines/spreads from representative active-pool lineups |
