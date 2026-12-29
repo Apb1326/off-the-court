@@ -1,6 +1,6 @@
 # Project status — verified snapshot
 
-> **Date:** 2026-12-24 · **Active unit:** S4, the touch-by-touch engine · **Partial S3.b2 acceptance (current engine baseline):** profile PASS 32/32, stdout SHA-256 `4d57f971ce39a8c6ef944828c710f31608223bfcb1f6319c6d0daee974a6c368` · **S3.b2 decision diagnostic:** `c147250bf80c745f700947f92f1585643d8d2cae6ea0fb00269cdd7b47cc448d` · **S3.b1 implementation:** `d574f93` · **Review fix:** `f313250` · **Finalized prompt:** `eaf120c` · **Merged F2 implementation:** `694886f` · **Accepted F2 repair:** `33e4926`, merged by `c8e4b46` · **Save schema:** v8 · **NBA data schema:** 3
+> **Date:** 2026-12-28 · **Active unit:** S4, the touch-by-touch engine · **Partial S3.b2 acceptance (current engine baseline):** profile PASS 32/32, stdout SHA-256 `4d57f971ce39a8c6ef944828c710f31608223bfcb1f6319c6d0daee974a6c368` · **S3.b2 decision diagnostic:** `c147250bf80c745f700947f92f1585643d8d2cae6ea0fb00269cdd7b47cc448d` · **S3.b1 implementation:** `d574f93` · **Review fix:** `f313250` · **Finalized prompt:** `eaf120c` · **Merged F2 implementation:** `694886f` · **Accepted F2 repair:** `33e4926`, merged by `c8e4b46` · **Save schema:** v8 · **NBA data schema:** 3
 >
 > This file answers "where is the project right now?" with executable evidence. It owns
 > **nothing else**: `AGENTS.md` (hard rules) > `docs/TRANSACTIONS_ROADMAP.md` (transaction
@@ -11,7 +11,7 @@
 > run changes the picture; correct stale entries with evidence rather than silently
 > rewriting them.
 
-## Verification evidence (through 2026-12-24)
+## Verification evidence (through 2026-12-28)
 
 ### S3 Checkpoint A (2026-12-24, read-only on `main` at `a60cebd`)
 
@@ -56,7 +56,7 @@ target or tolerance changed.
 
 | Check | Result |
 |---|---|
-| `docs/TOUCH_TARGETS.md` | SHA-256 `0ae10efe6b4dc431d07d3fef90ca358ecae5e7dcdfe6115736785a420d6c499c`; `--check` OK |
+| `docs/TOUCH_TARGETS.md` | SHA-256 `0ae10efe6b4dc431d07d3fef90ca358ecae5e7dcdfe6115736785a420d6c499c` at S4.1; `--check` OK |
 | profile / calibrate stdout | PASS 32/32 / exit 0; both hashes above unchanged |
 | `normalize.py`, run twice | second run changes nothing; all 3,856 earlier contract files byte-identical, only `manifest.json` differs |
 | `validate-nba-data` | 217 passed, 0 failed, 80 skipped |
@@ -78,7 +78,8 @@ changed after the baseline was known and before any tuning:
   twos (VALIDATION). Late-clock share of attempts was added as VALIDATION.
 
 Current engine against the targets it can already be measured on, seeds 2026, 7, 42 and 123.
-The other six of the thirteen ENFORCED measures need events the engine does not emit yet.
+The other six of the thirteen ENFORCED measures needed events the engine did not emit then;
+S4.2 below adds one of them.
 
 | Measure | Tier | Target | Engine |
 |---|---|---:|---:|
@@ -97,6 +98,37 @@ The other six of the thirteen ENFORCED measures need events the engine does not 
 The engine's players also do not match their real selves well. Per-36 correlation with
 2025-26 is 0.27–0.30 for attempts and 0.32–0.35 for assists; one real season predicts the
 next at 0.84 and 0.90. The baseline script prints this for all six stats.
+
+### S4.2 event stream
+
+Completed passes are now events, numbered by possession and step, and every steal has a
+cause. The game loop reads every event a possession adds; momentum, minutes and fatigue
+still move once per possession call. No outcome, rating, constant or random draw changed.
+
+| Check | Result |
+|---|---|
+| 2,580 games (full schedules, seeds 2026 and 7; 50 with forced exits), before against after | result, box score, momentum, dead-ball and shot records identical; the event stream is byte-identical once passes and the new fields are removed |
+| profile / calibrate stdout | PASS 32/32 / exit 0; both hashes above unchanged |
+| `test-event-stream.ts` (new, 400 games) | PASS; fails as it should when the pass order or the step counter is broken on purpose |
+| typecheck, determinism, spacing A/B, defense A/B, foul-out, coasting, forced exits, season, injuries, saves, migration, S3.b1 and S3.b2 harnesses, S3.c1, touch-target and lineup `--check` | PASS |
+| `npm run lint` | same 4 errors and 85 warnings as `main` |
+| Events per game | 239.5 to 409.8, of which 170.4 are passes |
+| Median time per game | 1.32 ms before, 1.33 ms after (budget 10 ms) |
+| Franchise save after 30 days | no play-by-play fields |
+| Saved single game (`data/seasons/quick-sim/`), which does store its events | about 127 KB before, 213 KB after |
+| `docs/TOUCH_TARGETS.md` | one definition reworded to name `stealCause`, no value changed; SHA-256 `0e415267a7ee887777b0ca1a9d8d1021ae343bc62a29ecbe7414e64f569a5bdb` |
+
+Steals by cause per team-game, seeds 2026, 7, 42 and 123: bad pass 0.40–0.43 against
+4.98 ± 0.40 (ENFORCED), lost ball 7.60–7.75 against 3.05 ± 0.40 (VALIDATION). S4.4 owns this.
+
+**Open problems found, not caused by S4.2:**
+
+- `buildTeamBoxScore` drops a player whose minutes round to 0.0, even if they scored, so
+  the listed points can fall short of the final score. It happened twice in 2,580 games.
+- `test-playoffs.ts` fails one check: its stored season hash does not match the current
+  player pool. `test-s2c1-r.ts` fails its save check: the test save says version 7, and saves
+  are version 8. `test-transactions.ts` and `test-contract-migration.ts` also fail on `main`;
+  their failing checks concern roster and payroll figures. None of the four was changed here.
 
 Today's engine averages 0.93 passes per shot possession, capped at two. The 2015-16
 half-court average is 2.09 detected, about 2.3 after correcting for missed passes.
@@ -478,7 +510,7 @@ source and the runs above.
 
 | Track | Verified state | Next unit |
 |---|---|---|
-| **S — Simulation & data** | S1 accepted. S2a–S2c2 done, and **S2d landed (2026-07-14)**: the NBA-derived pool/selector/diets are the sole production path (legacy BDL ingest, seed-test, candidate seams, and the shaded/`_REAL` dual table all retired); baselines re-derived (`calibrate-spacing` now also derives versatility); the coupled retune re-passed the profile **32/32** on the activated pool; the promotion manifest + activation-context gate anchor every gated run; the predeclared 6.00 pp selector band held on all three seeds (4.28–4.55 pp — the earlier seed-7 failure was resolved by the selector/pass-rate retune, no band change); the spacing baseline is derived with the shared production finisher-selection weight (`primaryPlayerWeight`), and the builder harness asserts spreads against the frozen `S2B_TARGET_SDS` contract, never the mutable live pool. **S3.a was accepted 2026-07-15**, **S3.b1 was accepted 2026-07-18**, and **partial S3.b2 was accepted 2026-07-21** with generated rim/short/shared-3PT weights, the perimeter-only long-midrange legacy fallback, and activated-pool profile PASS 32/32. **S3.c1 ran as a read-only feasibility gate and resolved to a deferred disposition 2026-08-04**: grouped 2PT/3PT conditioning is identified but no realized-rate region satisfies the FTA and FGA bands simultaneously. **Checkpoint A closed Stage 3 on 2026-12-24**, and the maintainer chose the S4 touch-by-touch rebuild. | **S4.2 — event stream** (`docs/TOUCH_ENGINE_PLAN.md`). |
+| **S — Simulation & data** | S1 accepted. S2a–S2c2 done, and **S2d landed (2026-07-14)**: the NBA-derived pool/selector/diets are the sole production path (legacy BDL ingest, seed-test, candidate seams, and the shaded/`_REAL` dual table all retired); baselines re-derived (`calibrate-spacing` now also derives versatility); the coupled retune re-passed the profile **32/32** on the activated pool; the promotion manifest + activation-context gate anchor every gated run; the predeclared 6.00 pp selector band held on all three seeds (4.28–4.55 pp — the earlier seed-7 failure was resolved by the selector/pass-rate retune, no band change); the spacing baseline is derived with the shared production finisher-selection weight (`primaryPlayerWeight`), and the builder harness asserts spreads against the frozen `S2B_TARGET_SDS` contract, never the mutable live pool. **S3.a was accepted 2026-07-15**, **S3.b1 was accepted 2026-07-18**, and **partial S3.b2 was accepted 2026-07-21** with generated rim/short/shared-3PT weights, the perimeter-only long-midrange legacy fallback, and activated-pool profile PASS 32/32. **S3.c1 ran as a read-only feasibility gate and resolved to a deferred disposition 2026-08-04**: grouped 2PT/3PT conditioning is identified but no realized-rate region satisfies the FTA and FGA bands simultaneously. **Checkpoint A closed Stage 3 on 2026-12-24**, and the maintainer chose the S4 touch-by-touch rebuild. | **S4.3 — core touch loop**, on the `touch-engine` branch (`docs/TOUCH_ENGINE_PLAN.md`). |
 | **F — Franchise** | F1 done; **F2 accepted and merged** (`33e4926` via `c8e4b46`; schema v8, ledger-derived deterministic playoffs/champion, migration/save/playoff harnesses green). | **F3 — multi-season seam**, paused until the S4.8 cutover; F4 → F5 follow in order. |
 | **T — Transactions** | Phases 1–5b implemented; Phase 5b harness green today. `evaluateTradeForCpu` remains the documented accept-all stub. | **T-5c** is the next transaction unit but is **hard-gated on S2d + F2 + F3 + F4c + F5** — not startable yet. |
 | **U — Presentation** | App shell plus the F2 bracket/champion view: menu, league, roster, season standings/leaders/playoffs, player detail, single-game sim; API routes for players/teams/season/sim/saves. No transaction UI or offseason flow. | U1 is pinned to T-7. Read-only UI items (box-score viewer, leaders) may slot anytime per ROADMAP §7. |
