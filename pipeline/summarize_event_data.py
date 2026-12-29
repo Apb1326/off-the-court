@@ -12,6 +12,7 @@ Needs duckdb (pipeline/requirements.txt).
 
 import json
 from pathlib import Path
+from statistics import correlation
 
 import duckdb
 
@@ -24,6 +25,34 @@ MAX_GAP_HALF_SECONDS = 20
 MAX_DRIBBLES = 6
 MAX_PASSES = 7
 MAX_TOUCH = 6
+
+# The official season totals the detector is compared with.
+TRACKING = ROOT.parent / "nba" / "normalized" / "tracking" / "2015-16.json"
+MIN_OFFICIAL_MINUTES = 1000
+# A touch may start just before the ledger opens its possession.
+JOIN_SLACK_MS = 500
+
+
+def compare_with_official(detected: dict) -> dict:
+    """Which reading gives each player's official front-court share of touches?"""
+    totals = {"touches": 0, "frontCtTouches": 0}
+    shares = []
+    for row in json.loads(TRACKING.read_text(encoding="utf-8"))["rows"]:
+        m = row["measures"].get("possessions", {})
+        for key in totals:
+            totals[key] += m.get(key) or 0
+        mine = detected.get(row["personId"])
+        if mine and (m.get("min") or 0) >= MIN_OFFICIAL_MINUTES and m.get("touches"):
+            shares.append((m["frontCtTouches"] / m["touches"],
+                           mine["begins"] / mine["n"], mine["carried"] / mine["n"]))
+    official = [s[0] for s in shares]
+    return {
+        "official_touches": totals["touches"],
+        "official_front_court": totals["frontCtTouches"],
+        "players": len(shares),
+        "correlation_begins": round(correlation(official, [s[1] for s in shares]), 3),
+        "correlation_begins_or_carried": round(correlation(official, [s[2] for s in shares]), 3),
+    }
 
 
 def main() -> int:
@@ -89,6 +118,24 @@ def main() -> int:
         from s asof left join transfers l on s.game_id = l.game_id and s.t >= l.t_catch_ms""")
     linked = "receiver_id = shooter_id and gap_ms < 24000"
 
+    # Two readings of "front-court touch". The team with the ball owns the
+    # possession, so a touch by the other team joins nothing and is left out.
+    db.execute(f"""create table front_touches as
+        select t.handler_id, l.is_transition,
+               t.t_start_ms >= l.t_first_frontcourt_ms begins_front,
+               t.t_end_ms >= l.t_first_frontcourt_ms begins_or_carried
+        from {core('events/possession_touch.parquet')} t join {core('tables/ledger.parquet')} l
+          on l.game_id = t.game_id and l.offense_team_id = t.handler_team_id
+         and t.t_start_ms >= l.t_start_ms - {JOIN_SLACK_MS} and t.t_start_ms < l.t_end_ms""")
+    detected = {r["handler_id"]: r for r in rows(f"""
+        select x.handler_id, count(*) n,
+               coalesce(any_value(f.begins), 0)::bigint begins,
+               coalesce(any_value(f.carried), 0)::bigint carried
+        from {core('events/possession_touch.parquet')} x left join (
+          select handler_id, sum(begins_front::int) begins, sum(begins_or_carried::int) carried
+          from front_touches group by 1) f using (handler_id)
+        group by 1""")}
+
     summary = {
         "games": rows(f"""select count(distinct game_id) n
                           from {core('events/possession_touch.parquet')}""")[0]["n"],
@@ -114,6 +161,13 @@ def main() -> int:
         "touchEndings": rows(f"""
             select least(k, {MAX_TOUCH}) touch, ends_with ending, count(*) n
             from touches group by 1, 2 order by 1, 2"""),
+        "frontCourtTouches": {
+            **rows("""select sum(begins_front::int)::bigint begins,
+                             sum(begins_or_carried::int)::bigint begins_or_carried,
+                             sum((begins_front and is_transition)::int)::bigint begins_in_transition
+                      from front_touches""")[0],
+            **compare_with_official(detected),
+        },
         "makes": rows(f"""
             select count(*) n, sum((assister > 0)::int)::bigint assisted,
                    sum((assister > 0 and passer_id = assister and {linked})::int)::bigint last_passer_credited

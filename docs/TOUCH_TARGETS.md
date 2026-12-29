@@ -19,7 +19,7 @@ spelled out there and are the commonly published tracking definitions.
 | Measure | What the NBA counts | What the engine counts |
 |---|---|---|
 | Touch | Each time a player touches and possesses the ball (glossary), including backcourt, rebounds and inbounds catches | One per spell of possession: a catch, rebound, steal or inbounds catch, until the player passes, shoots or loses the ball |
-| Front-court touch | A touch made in the front court (glossary) | Any touch that begins in the front court or is carried into it, so the touch that brings the ball up counts once. Transition included, so this is a whole-engine measure |
+| Front-court touch | A touch made in the front court (glossary) | Any touch that begins in the front court. The touch that brings the ball up began in the backcourt, so it does not count; see the 2015-16 check below. Transition included, so this is a whole-engine measure |
 | Pass | Every pass made (glossary), backcourt and non-advancing included | Every completed teammate transfer. A handoff counts as a pass; whether NBA.com counts handoffs is not documented |
 | Drive | A player attacks the basket off the dribble in the half court; not counted if they start close to the basket, catch on the move or are cut off at once on the perimeter (glossary) | A half-court touch that starts on the perimeter and attacks off the dribble without being stopped at once. Whether it beat the defender is recorded separately |
 | Catch-and-shoot | A jump shot from outside 10 feet, ball held 2 seconds or less, no dribbles | Any three, long midrange, or short midrange labelled a jumper, with the same limits on seconds held and dribbles |
@@ -318,6 +318,23 @@ those misses fall at random; it covers passes, and handoffs are assumed to be mi
 
 The first row is the estimate; the second is an upper bound.
 This assumes the 2015-16 share still holds; no current source separates the two.
+
+### What counts as a front-court touch
+
+Two readings of the definition against the official 2015-16 numbers,
+with each player's detected share compared to their official one (274 players with 1,000+ minutes):
+
+| Reading | Detected per team-game | Share of detected touches | Correlation with official shares |
+|---|---|---|---|
+| The touch begins in the front court | 261.9 | 54.6% | 0.95 |
+| Touches carried into the front court count too | 339.2 | 70.7% | -0.02 |
+
+Official figure: 56.3% of touches. The first reading is the one used.
+
+| Front-court touches outside transition | Value |
+|---|---|
+| Share, 2015-16 | 93.8% |
+| Per team-game at the current 212.12 | 199 |
 
 ### How a half-court touch ends, by touch number
 
