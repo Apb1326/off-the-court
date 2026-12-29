@@ -22,9 +22,11 @@ import {
   NBA_DATA_SCHEMA_VERSION,
   NbaDataManifest,
   NbaPlayerRow,
+  PassPairRow,
   PbpGameFile,
   PlayTypeRow,
   SeasonEnvelope,
+  ShotContextRow,
   ShotEventRow,
   ShotZonesRow,
   TrackingRow,
@@ -107,6 +109,14 @@ export function loadPlayTypes(season: string): SeasonEnvelope<PlayTypeRow> {
 
 export function loadTracking(season: string): SeasonEnvelope<TrackingRow> {
   return loadSeasonContract<TrackingRow>('tracking', season);
+}
+
+export function loadShotContext(season: string): SeasonEnvelope<ShotContextRow> {
+  return loadSeasonContract<ShotContextRow>('shot_context', season);
+}
+
+export function loadPassPairs(season: string): SeasonEnvelope<PassPairRow> {
+  return loadSeasonContract<PassPairRow>('pass_pairs', season);
 }
 
 export function loadDefense(season: string): SeasonEnvelope<DefenseRow> {

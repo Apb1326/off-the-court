@@ -1,7 +1,0 @@
-{
-  "rate": { "base_seconds": 0.9, "jitter_seconds": 0.4 },
-  "groups": {
-    "pt_shots": { "seasons": { "from": 2023, "to": 2025 } },
-    "pt_passes": { "seasons": { "from": 2023, "to": 2025 } }
-  }
-}

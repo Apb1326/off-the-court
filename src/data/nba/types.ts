@@ -210,6 +210,50 @@ export interface TrackingRow {
   measures: Record<string, Record<string, number | string | null>>;
 }
 
+// ----------------------------------------------------------- shot context
+
+export interface ShotLine {
+  fgm: number;
+  fga: number;
+  fg2m: number;
+  fg2a: number;
+  fg3m: number;
+  fg3a: number;
+}
+
+export type DefenderDistance = '0-2ft' | '2-4ft' | '4-6ft' | '6+ft';
+
+/** Lines per bucket. A bucket the player never shot from is absent. */
+export interface ShotContextBuckets {
+  touchTime?: Partial<Record<'<2s' | '2-6s' | '6+s', ShotLine>>;
+  dribbles?: Partial<Record<'0' | '1' | '2' | '3-6' | '7+', ShotLine>>;
+  shotClock?: Partial<Record<'24-22' | '22-18' | '18-15' | '15-7' | '7-4' | '4-0', ShotLine>>;
+  shotType?: Partial<Record<'catchAndShoot' | 'pullUp' | 'lessThan10Ft', ShotLine>>;
+}
+
+export interface ShotContextRow extends Required<ShotContextBuckets> {
+  personId: number;
+  name: string | null;
+  /** The player's last team that season; shots cover every team. */
+  teamId: number | null;
+  /** Unfiltered line. The denominator for coverage of every bucket family. */
+  total: ShotLine;
+  defenderDistance: Partial<Record<DefenderDistance, ShotLine>>;
+  byDefenderDistance: Partial<Record<DefenderDistance, ShotContextBuckets>>;
+}
+
+// ------------------------------------------------------------- pass pairs
+
+/** Passes from one player to one teammate, with the receiver's shots off them. */
+export interface PassPairRow extends ShotLine {
+  teamId: number;
+  passerId: number;
+  receiverId: number;
+  games: number;
+  passes: number;
+  assists: number;
+}
+
 // ---------------------------------------------------------------- defense
 
 export interface DefendedCategoryLine {

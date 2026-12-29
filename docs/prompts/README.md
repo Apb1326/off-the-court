@@ -21,6 +21,7 @@ back into `docs/ROADMAP.md` (see §4.1's `[DIVERGENCE]` markers), never patched 
 | `S3C1_AND_ONE_CONDITIONING_IMPLEMENTATION_PROMPT.md` | S3.c1 — shooting-foul conditioning feasibility and identification gate (read-only; replaced the earlier FTA-neutral implementation contract, which assumed six-zone foul data the normalized PBP does not carry) |
 | `S3_CHECKPOINT_A_REVIEW_PROMPT.md` | S3 Checkpoint A — read-only authorization/defer/retire review for the provisional next tranche (run 2026-12-24; outcome in ROADMAP §4.3) |
 | `S4_0_ROADMAP_RESET_PROMPT.md` | S4.0 — record Checkpoint A and adopt the touch-by-touch engine plan (docs only) |
+| `S4_1_TOUCH_TARGETS_PROMPT.md` | S4.1 — touch-level and player-level targets, tiers and tolerances (no engine change) |
 
 The S3 prompts are deliberately sequential. S3.a lands first; S3.b1, S3.b2, and
 S3.c1 form the pre-approved first mechanics tranche; then Checkpoint A authorizes at
