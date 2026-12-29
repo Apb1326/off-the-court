@@ -168,7 +168,8 @@ export function playTransitionChain(state: GameState, input: ChainInput): Posses
       // The pass is lost. Half-ish of forced giveaways are steals (the defender's
       // hands), the rest a bad pass out of bounds.
       const stolen = state.rng.nextBool(Math.min(TURNOVER_STEAL_CAP, TURNOVER_STEAL_BASE + stealNorm * TURNOVER_STEAL_RATING_COEF));
-      const toElapsed = Math.min(state.clock.shotClock - 1, possTime);
+      // Under a second can be left, and a play still takes time.
+      const toElapsed = Math.max(1, Math.min(state.clock.shotClock - 1, possTime));
       const toClock = advanceClock(state.clock, toElapsed);
       const toType: TurnoverType = stolen ? 'steal' : 'bad_pass';
       const desc = stolen

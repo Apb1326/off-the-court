@@ -704,7 +704,9 @@ export const TOUCH_DRIBBLES_PER_SECOND = 1.1;
 // Points a half-court possession is expected to score from here, by seconds
 // left (index = second, read between points). [design] Falls to zero at a
 // violation. scripts/measure-touch-baseline.ts compares it with what those
-// possessions went on to score; keep the two within about 0.1.
+// possessions went on to score: within 0.1 from 7 seconds up, but 0.15-0.35 too
+// low from 2 to 7 seconds, where late shots score better than they should until
+// S4.4 adds help defense. Raising it there makes players wait even longer.
 export const TOUCH_CONTINUE_VALUE = [
   0, 0.20, 0.50, 0.70, 0.81, 0.88, 0.93, 0.97, 1.00, 1.02, 1.04, 1.06, 1.08,
   1.10, 1.11, 1.12, 1.13, 1.14, 1.15, 1.15, 1.16, 1.16, 1.16, 1.16, 1.16,
@@ -720,11 +722,20 @@ export const TOUCH_CHOICE_IQ_COEF = 0.5;
 
 // Starting weight of each option before value, usage and tendency move it.
 // [design] The main levers on passes, drives and shot timing. Only their ratios
-// matter; `pass` is shared across the teammates. Sane range 0.1-5 each.
-export const TOUCH_BASE_WEIGHT = { shoot: 0.65, drive: 2.2, pass: 2.4, hold: 8.0 } as const;
+// matter; `pass` is shared across the teammates. Sane range 0.1-15 each.
+export const TOUCH_BASE_WEIGHT = { shoot: 0.65, drive: 2.2, pass: 2.4, hold: 11.0 } as const;
 // The player bringing the ball up sets the play before acting. [design] 1-5.
 export const TOUCH_INITIATE_HOLD_MULT = 3.2;
-// Someone who has driven into the paint is there to finish. [design] 1-6.
+// Each hold makes another one in the same touch less likely, so nobody dribbles
+// the clock away. [design] 0.5-1; at 1 touch lengths have no memory.
+export const TOUCH_REPEAT_HOLD_MULT = 0.70;
+// Poor handlers give it up sooner, per 40 points of ballHandling. [design] 0-1.
+export const TOUCH_HOLD_SKILL_COEF = 0.8;
+export const TOUCH_HOLD_SKILL_MIN = 0.2;
+// How firmly the best handlers bring the ball up: the power on handling times
+// passing. [design] 1-4; at 1 a center brings it up nearly as often as a guard.
+export const TOUCH_BRING_UP_FOCUS = 2;
+// Someone who has driven into the paint is there to finish. [design] 1-10.
 export const TOUCH_FINISH_MULT = 8;
 // Before the set has reached the player it is for, nobody else looks for a shot
 // unless a defender is behind. [design] 0.1-1.
@@ -774,7 +785,7 @@ export const TOUCH_ADVANTAGE_SHOT_BONUS: Record<Advantage, number> = { none: 0, 
 
 // Losing the ball: a stand-in until S4.4 models the plays that cause it. Chance
 // per action for average players, sized so total turnovers stay near 14.5 per
-// team-game. [design] Bases 0.01-0.10. Skill (per 40 points of handling or
+// team-game. [design] Bases 0.002-0.10. Skill (per 40 points of handling or
 // passing with IQ) and the defender's steal rating scale the base.
 export const TOUCH_LOSS_BASE = { pass: 0.030, drive: 0.045, hold: 0.004 } as const;
 export const TOUCH_LOSS_SKILL_COEF = 0.5;

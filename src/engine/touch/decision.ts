@@ -3,9 +3,9 @@ import { Advantage, PlayType } from '@/models/game';
 import {
   TOUCH_ADVANTAGE_VALUE, TOUCH_BASE_WEIGHT, TOUCH_CHOICE_IQ_COEF, TOUCH_CHOICE_SHARPNESS, TOUCH_DRIVE_SECONDS,
   TOUCH_DRIVE_TENDENCY_COEF, TOUCH_DRIVE_TENDENCY_MEAN, TOUCH_EARLY_SHOT_MULT, TOUCH_FINISH_MULT, TOUCH_FLIGHT_SECONDS,
-  TOUCH_HOLD_SECONDS,
+  TOUCH_HOLD_SECONDS, TOUCH_HOLD_SKILL_COEF, TOUCH_HOLD_SKILL_MIN,
   TOUCH_INITIATE_HOLD_MULT, TOUCH_PAINT_CATCH_MULT, TOUCH_PAINT_TENDENCY_MEAN, TOUCH_RELEASE_SECONDS,
-  TOUCH_REPEAT_DRIVE_MULT, TOUCH_RETURN_PASS_MULT, TOUCH_SET_DRIVE_MULT, TOUCH_SET_SHOOT_MULT, TOUCH_SET_TARGET_MULT,
+  TOUCH_REPEAT_DRIVE_MULT, TOUCH_REPEAT_HOLD_MULT, TOUCH_RETURN_PASS_MULT, TOUCH_SET_DRIVE_MULT, TOUCH_SET_SHOOT_MULT, TOUCH_SET_TARGET_MULT,
   TOUCH_SHOOT_SECONDS,
 } from '../constants';
 import { driveOdds, lossChance } from './actions';
@@ -81,10 +81,11 @@ export function weighOptions(court: Court, ball: Ball, shotClock: number, second
   }
 
   // Keep it.
+  const handling = Math.max(TOUCH_HOLD_SKILL_MIN, 1 + TOUCH_HOLD_SKILL_COEF * ((court.rating(handler, 'ballHandling') - 40) / 40));
   options.push({
     action: 'hold',
     value: playOnValue(secondsLeft - middle(TOUCH_HOLD_SECONDS), lowerAdvantage(ball.advantage)),
-    weight: TOUCH_BASE_WEIGHT.hold
+    weight: TOUCH_BASE_WEIGHT.hold * handling * TOUCH_REPEAT_HOLD_MULT ** ball.holds
       * (ball.source === 'bring_up' && ball.stoppedDrives === 0 ? TOUCH_INITIATE_HOLD_MULT : 1),
   });
 

@@ -42,6 +42,8 @@ export interface Ball {
   /** The ball is in the paint because this player drove it there. */
   drove: boolean;
   stoppedDrives: number;
+  /** Holds so far in this touch, not counting the bring-up. */
+  holds: number;
 }
 
 /** How a shot from here would come about: its action, its style and the zones it can come from. */

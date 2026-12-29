@@ -2,7 +2,7 @@ import { Player } from '@/models/player';
 import { PlayByPlayEvent, TurnoverType } from '@/models/game';
 import { ClockState, advanceClock, isShotClockViolation } from '../clock';
 import {
-  ASSIST_WINDOW_SECONDS, CLOCK_STOPS_ON_MAKES_SECONDS, TOUCH_BRING_UP_SECONDS, TOUCH_DRIVE_SECONDS,
+  ASSIST_WINDOW_SECONDS, CLOCK_STOPS_ON_MAKES_SECONDS, TOUCH_BRING_UP_FOCUS, TOUCH_BRING_UP_SECONDS, TOUCH_DRIVE_SECONDS,
   TOUCH_FLIGHT_SECONDS, TOUCH_HANDLING_ERRORS, TOUCH_HOLD_SECONDS, TOUCH_INBOUND_SECONDS,  TOUCH_MAX_DECISIONS, TOUCH_MIN_SHOT_SECONDS, TOUCH_RELEASE_SECONDS, TOUCH_SHOOT_SECONDS, TOUCH_SWING_CREATE_PROB,
   TOUCH_SWING_SECONDS, TURNOVER_STEAL_BASE, TURNOVER_STEAL_CAP, TURNOVER_STEAL_RATING_COEF,
 } from '../constants';
@@ -40,12 +40,12 @@ export function playTouches(state: GameState, input: TouchInput): PossessionResu
   // Who starts with it. Both rolls are drawn whether or not they are needed.
   const start = state.touch.start;
   const chosen = rng.weightedChoice(offPlayers, offPlayers.map((p) => (start === 'paint'
-    ? p.ratings.rebounding : p.ratings.ballHandling * p.ratings.passing)));
+    ? p.ratings.rebounding : (p.ratings.ballHandling * p.ratings.passing) ** TOUCH_BRING_UP_FOCUS)));
   const bringUpRoll = rng.next();
   let ball: Ball = {
     handler: offPlayers.find((p) => p.id === carry?.handlerId) ?? chosen,
     source: start === 'backcourt' ? 'bring_up' : start === 'paint' ? 'rebound' : 'restart',
-    location: start, held: 0, dribbles: 0, advantage: 'none', advantagePassed: false, drove: false, stoppedDrives: 0,
+    location: start, held: 0, dribbles: 0, advantage: 'none', advantagePassed: false, drove: false, stoppedDrives: 0, holds: 0,
   };
   let clock = state.clock;
 
@@ -104,6 +104,7 @@ export function playTouches(state: GameState, input: TouchInput): PossessionResu
         return loseBall(state, court, ball, clock, rolls, 'hold', defender);
       }
       ball.advantage = lowerAdvantage(ball.advantage);
+      ball.holds++;
       const backsOut = ball.drove;
       if (backsOut) Object.assign(ball, { location: 'perimeter', drove: false });
       step('hold', ball.handler,
@@ -154,7 +155,7 @@ export function playTouches(state: GameState, input: TouchInput): PossessionResu
     passes++;
     ball = {
       handler: receiver, source: 'pass', passer: ball.handler, location, held: 0, dribbles: 0,
-      advantage: handed, advantagePassed: handed !== 'none', drove: false, stoppedDrives: 0,
+      advantage: handed, advantagePassed: handed !== 'none', drove: false, stoppedDrives: 0, holds: 0,
     };
   }
 
