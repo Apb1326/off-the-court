@@ -1,0 +1,193 @@
+/**
+ * Counts half-court touches from the event stream, for
+ * scripts/measure-touch-baseline.ts. Definitions follow docs/TOUCH_TARGETS.md.
+ *
+ * A half-court possession is a non-transition possession that makes at least
+ * one decision after the ball crosses half court. Transition possessions have
+ * no touches yet (S4.5), and possessions that end on an up-front foul never
+ * start one, so both are counted apart.
+ */
+import type { GameDiagObserver } from '../src/engine';
+import { POINTS_BY_ZONE } from '../src/engine/constants';
+import type { PlayByPlayEvent } from '../src/models/game';
+
+type Decision = Parameters<NonNullable<GameDiagObserver['onDecision']>>[0];
+
+const SHOTS = ['made_shot', 'and_one', 'missed_shot'];
+const isFga = (e: PlayByPlayEvent) => SHOTS.includes(e.outcome);
+const isShot = (e: PlayByPlayEvent) => e.shotZone !== undefined; // includes a fouled miss
+/** A shot from outside 10 feet, as far as the engine can tell. */
+const isJumper = (e: PlayByPlayEvent) => isFga(e)
+  && (POINTS_BY_ZONE[e.shotZone!] === 3 || e.shotZone === 'long_midrange' || e.shotStyle === 'jumper');
+
+const bucketOf = (value: number, edges: [string, number][]) => edges.find(([, top]) => value < top)![0];
+const TOUCH_TIMES: [string, number][] = [['<2s', 2], ['2-6s', 6], ['6+s', Infinity]];
+const DRIBBLES: [string, number][] = [['0', 1], ['1', 2], ['2', 3], ['3-6', 7], ['7+', Infinity]];
+const CLOCKS: [string, number][] = [['4-0', 4], ['7-4', 7], ['15-7', 15], ['18-15', 18], ['22-18', 22], ['24-22', Infinity]];
+export const CONTINUE_BUCKETS: [string, number][] = [['0-2', 2], ['2-4', 4], ['4-7', 7], ['7-10', 10], ['10-14', 14], ['14-18', 18], ['18-22', 22], ['22-24', Infinity]];
+export const MAX_TOUCH = 6;
+export const MAX_PASSES = 7;
+
+/** Counts whose definition covers the whole game but which exist only for half-court touches so far. */
+export const HALF_COURT_ONLY = /^volume\.(catchShootFga|pullUpFga|potentialAst|secondaryAst)$|^share\.(touchTime|dribbles)\./;
+/** Counts that are complete: drives are a half-court measure, and every shot has a shot clock. */
+export const WHOLE_ENGINE = /^volume\.(drives|driveFga|drivePasses|driveTov|driveFouls)$|^drive\.|^share\.shotClock\.|^clock\.late$/;
+
+export class TouchTally {
+  readonly counts: Record<string, number> = {};
+  readonly passesPerPossession = new Map<number, number>();
+  readonly touchEnds = new Map<number, Map<string, number>>();
+  readonly touchSeconds = new Map<number, { n: number; total: number }>();
+  readonly beliefs = new Map<string, { n: number; assumed: number; scored: number }>();
+  private decisions: Decision[] = [];
+
+  readonly observer: GameDiagObserver = {
+    onDecision: (d) => this.decisions.push(d),
+    onDecisionCap: () => this.add('decisionCap'),
+  };
+
+  private add(key: string, by = 1): void {
+    this.counts[key] = (this.counts[key] ?? 0) + by;
+  }
+
+  get(key: string): number {
+    return this.counts[key] ?? 0;
+  }
+
+  addGame(events: PlayByPlayEvent[]): void {
+    this.add('teamGames', 2);
+    const byNumber = new Map<number, PlayByPlayEvent[]>();
+    for (const e of events) {
+      const group = byNumber.get(e.possessionNumber);
+      if (group) group.push(e);
+      else byNumber.set(e.possessionNumber, [e]);
+    }
+    for (const possession of byNumber.values()) this.addPossession(possession);
+    for (const e of events) {
+      // The clock shares cover every shot; with the shot clock off there is none to read.
+      if (isFga(e) && e.shotClock < e.gameClock) this.add(`shotClock.${bucketOf(e.shotClock, CLOCKS)}.fga`);
+    }
+
+    // What the handler believed, beside what the possession scored after that.
+    const scored = new Map([...byNumber].map(([n, group]) => [n, group.reduce((s, e) => s + (e.points ?? 0), 0)]));
+    for (const d of this.decisions) {
+      if (d.action === 'shoot') continue;
+      const key = bucketOf(d.shotClock, CONTINUE_BUCKETS);
+      const b = this.beliefs.get(key) ?? { n: 0, assumed: 0, scored: 0 };
+      b.n++;
+      b.assumed += d.continueValue;
+      b.scored += scored.get(d.possessionNumber)!;
+      this.beliefs.set(key, b);
+    }
+    this.decisions = [];
+  }
+
+  /** Seconds from crossing half court to the first shot, turnover or whistle. */
+  private addWindow(events: PlayByPlayEvent[]): void {
+    const [first] = events;
+    if (first.outcome !== 'hold' || first.ballLocation !== 'backcourt') return;
+    const last = events.find((e) => !['hold', 'drive', 'pass'].includes(e.outcome))!;
+    this.add('windows');
+    this.add('windowSeconds', first.gameClock - last.gameClock);
+    this.add('crossingClock', first.shotClock);
+  }
+
+  private addPossession(events: PlayByPlayEvent[]): void {
+    this.add('possessions');
+    if (events.some((e) => e.type === 'transition')) {
+      this.add('transition');
+      return;
+    }
+    if (!events.some((e) => e.ballLocation !== undefined && e.ballLocation !== 'backcourt')) {
+      this.add(events.some((e) => e.outcome === 'foul') ? 'upFrontFoul' : 'neverCrossed');
+      return;
+    }
+    this.add('halfCourt');
+    this.add('halfCourtPoints', events.reduce((s, e) => s + (e.points ?? 0), 0));
+
+    let touch = 0;        // number of the touch in progress
+    let open = false;
+    let rebounded = false;
+    let passesBeforeRebound = 0;
+    let bringUp = 0;      // seconds of the touch spent before crossing
+    let drove = false;    // the last action got the ball into the paint off the dribble
+    let caught: PlayByPlayEvent | undefined; // the pass this touch began with
+    let before: PlayByPlayEvent | undefined; // the pass before that one
+
+    this.addWindow(events);
+    for (const e of events) {
+      if (e.ballLocation === undefined) { // an up-front foul: the next touch is a restart
+        open = false;
+        caught = before = undefined;
+        drove = false;
+        continue;
+      }
+      if (!open) {
+        open = true;
+        touch++;
+        bringUp = 0;
+        if (e.ballLocation === 'backcourt') bringUp = e.secondsHeld ?? 0;
+        else this.add('halfCourtTouches'); // it began in the front court
+      }
+      if (e.outcome === 'hold') {
+        drove = false;
+        continue;
+      }
+      if (e.outcome === 'drive') {
+        drove = e.ballLocation === 'paint';
+        if (drove) this.add('drives');
+        else this.add('stoppedDrives');
+        continue;
+      }
+
+      // Anything else ends the touch.
+      const ending = e.outcome === 'pass' ? 'pass' : isShot(e) ? 'shot' : e.outcome === 'turnover' ? 'turnover' : 'none';
+      const slot = Math.min(touch, MAX_TOUCH);
+      const ends = this.touchEnds.get(slot) ?? new Map<string, number>();
+      ends.set(ending, (ends.get(ending) ?? 0) + 1);
+      this.touchEnds.set(slot, ends);
+      if (e.secondsHeld !== undefined) {
+        const t = this.touchSeconds.get(slot) ?? { n: 0, total: 0 };
+        t.n++;
+        t.total += e.secondsHeld - bringUp;
+        this.touchSeconds.set(slot, t);
+      }
+      if (e.duringDrive) this.add('drives');
+      if (e.duringDrive || (drove && e.outcome === 'turnover')) this.add('driveTov');
+      if (drove && isFga(e)) this.add('driveFga');
+      if (drove && e.outcome === 'pass') this.add('drivePasses');
+      if (drove && e.foulPlayerId) this.add('driveFouls');
+      if (e.outcome === 'turnover') {
+        this.add(e.turnoverType === 'shot_clock_violation' ? 'lost.violation'
+          : e.duringDrive ? 'lost.drive' : e.stealCause === 'bad_pass' || e.turnoverType === 'bad_pass' ? 'lost.pass' : 'lost.hold');
+      }
+
+      if (isFga(e)) {
+        this.add(`touchTime.${bucketOf(e.secondsHeld!, TOUCH_TIMES)}.fga`);
+        this.add(`dribbles.${bucketOf(e.dribbles!, DRIBBLES)}.fga`);
+        if (isJumper(e) && e.dribbles === 0 && e.secondsHeld! <= 2) this.add('catchShootFga');
+        if (isJumper(e) && e.dribbles! > 0) this.add('pullUpFga');
+        if (caught && e.dribbles! <= 1) this.add('potentialAst');
+        if (e.assistPlayerId && before && caught!.secondsHeld! <= 1 && caught!.dribbles === 0) this.add('secondaryAst');
+      }
+
+      if (e.outcome === 'pass') {
+        this.add('halfCourtPasses');
+        if (!rebounded) passesBeforeRebound++;
+        before = caught;
+        caught = e;
+        touch++;
+        bringUp = 0;
+        this.add('halfCourtTouches');
+      } else {
+        open = false;
+        caught = before = undefined;
+        if (e.reboundType === 'offensive') rebounded = true;
+      }
+      drove = false;
+    }
+    const slot = Math.min(passesBeforeRebound, MAX_PASSES);
+    this.passesPerPossession.set(slot, (this.passesPerPossession.get(slot) ?? 0) + 1);
+    this.add('passesBeforeRebound', passesBeforeRebound);
+  }
+}
