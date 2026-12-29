@@ -131,12 +131,80 @@ Steals by cause per team-game, seeds 2026, 7, 42 and 123: bad pass 0.40–0.43 a
   their failing checks concern roster and payroll figures. None of the four was changed here.
 
 Today's engine averages 0.93 passes per shot possession, capped at two. The 2015-16
-half-court average is 2.09 detected, about 2.3 after correcting for missed passes.
+half-court average is 2.09 detected, about 2.3 after correcting for missed passes. (This was
+the engine before S4.3.)
 
 **New finding: usage hardly affects who shoots.** The player who starts a play is chosen by
 usage, but 63% of shots come after a pass, and the receiver is chosen by `openManWeight`
 (`src/engine/spacing.ts`), which ignores usage. The current ball-handler is excluded, so
 stars give shots away. S4.3 and S4.6 own the repair.
+
+### S4.3 core touch loop (`touch-engine` branch only)
+
+Half-court possessions are played touch by touch. The baselines at the top of this file still
+describe `main`. **The profile fails on this branch, as planned, until S4.7.**
+
+Half-court gate, bands fixed before tuning. Eight tuning rounds on seed 2026:
+
+| Measure, per team-game unless noted | Accept | 2026 | 7 | 42 | 123 |
+|---|---|---:|---:|---:|---:|
+| Passes per half-court possession, before a rebound | 2.10–2.50 | 2.18 | 2.18 | 2.18 | 2.18 |
+| Half-court possessions with no pass | 9–18% | 15.4% | 15.3% | 15.3% | 15.4% |
+| Half-court passes | 160–189 | 178.4 | 178.6 | 178.4 | 177.9 |
+| Front-court touches outside transition | 187–211 | 194.9 | 195.1 | 194.8 | 194.5 |
+| Possessions | 99–105 | 101.0 | 101.1 | 101.3 | 101.1 |
+
+The other three seeds were checked twice. Round 7 passed on all four, but reading the sample
+games showed players dribbling in place for most of a possession and centers bringing the ball
+up. Round 8 fixed both, and all four seeds were run again. A clock fix in transition followed
+(a play with under a second left could add time); the table is from after it.
+
+| Round | Passes per possession | No pass | Passes | Touches | Pace | Points | Main change |
+|---|---:|---:|---:|---:|---:|---:|---|
+| 1 | 2.15 | 18.1% | 233 | 253 | 136.6 | 154.3 | slower touches, drivers finish more |
+| 2 | 2.41 | 17.0% | 233 | 251 | 120.6 | 128.1 | lower late-clock values, more holds and drives |
+| 3 | 2.13 | 18.9% | 194 | 212 | 114.9 | 129.1 | inbound time after makes; no credit for shots there is no time for |
+| 4 | 2.14 | 16.6% | 184 | 201 | 107.2 | 117.4 | truer late-clock values, fewer early shots |
+| 5 | 2.18 | 14.9% | 192 | 210 | 109.7 | 126.5 | sharper choices, fewer unforced losses |
+| 6 | 2.26 | 14.1% | 194 | 211 | 106.4 | 121.9 | smaller advantage bonus, longer inbound |
+| 7 | 2.13 | 14.9% | 174 | 190 | 100.5 | 113.6 | longer holds |
+| 8 | 2.18 | 15.4% | 178 | 195 | 101.0 | 114.0 | repeated holds fade, better handlers bring it up |
+
+| Check | Result |
+|---|---|
+| profile stdout (branch only) | FAIL, 19 of 32 out; SHA-256 `bf603bd241b419b5212e392ae4ded1b79b1f0e4c9a22ac98618dfc461105aee2` |
+| calibrate stdout (branch only) | exit 0; SHA-256 `d5bd2d2ede1dc449b0f853418cfa82af5b51933e14a0ae773755d5d390936e71` |
+| `test-touch-loop.ts` (new) | PASS; fails as it should when a perimeter catch may shoot at the rim, or when possessions share one random stream |
+| `test-event-stream.ts` (rules 5, 6, 7 and 10 updated) | PASS on 400 games, and on 3,600 in a wider run |
+| typecheck, determinism, spacing A/B, defense A/B, coasting, foul-out, forced exits, season, injuries, saves, migration, S3.b1 and S3.b2 harnesses, target, lineup and league `--check` | PASS |
+| `derive-s3c1-shooting-fouls.ts --check` | FAIL, expected: the report measures the engine on `main`; S4.4 owns it |
+| `test-playoffs.ts`, `test-s2c1-r.ts` | fail as on `main` |
+| `npm run lint` | 4 errors, as on `main`; one warning fewer |
+| Median time per game | 7.9 ms (1.3 on `main`, budget 10) |
+| `docs/TOUCH_TARGETS.md` | front-court touch definition corrected, no target or tolerance changed; SHA-256 `f15ca19bbe87aff0f7cd9294001980f2c0fa3dd7758743d293e53e0a2d5b56c9` |
+
+Profile misses and who owns them. Points, FG%, assists, turnovers and average margin (12.8) are in band.
+
+| Measure | Target | Engine | Owner |
+|---|---:|---:|---|
+| Pace (profile band is ±1.0) | 102.0 | 101.0 | S4.7 |
+| Rim share / mid share / three share | 28.7 / 30.4 / 40.9% | 21.0 / 35.3 / 43.7% | S4.5 |
+| 3P%, long-mid FG%, most other zone percentages | 36.2%, 41.3% | 38.2%, 45.1% | S4.4 (contests), S4.7 |
+| FTA | 22.3 | 20.2 | S4.4 |
+| Steals, blocks | 8.0, 5.0 | 7.1, 3.9 | S4.4 |
+| Rebounds | 43.8 | 44.8 | S4.5 |
+
+Player-level numbers moved toward reality where usage now matters: usage against attempts per
+minute 0.70 (0.17–0.20 on `main`, target 0.93), and steals per 36 for the top 15 players 3.08
+(7.3 on `main`, target 2.28). The attempts gap between top and bottom usage fifths went from
+1.6–1.8 to 11.4 (target 9.33), so it now overshoots.
+
+**Known weak spots, not caught by the gate:**
+
+- 34% of shots come with under 7 seconds on the shot clock, against 18%. Late shots are not hard
+  enough yet, so waiting costs too little.
+- 9.9 pull-ups per team-game against 22.3.
+- Teams do not hold for the last shot of a period.
 
 ### F2 playoffs acceptance repair (accepted and merged)
 
@@ -510,7 +578,7 @@ source and the runs above.
 
 | Track | Verified state | Next unit |
 |---|---|---|
-| **S — Simulation & data** | S1 accepted. S2a–S2c2 done, and **S2d landed (2026-07-14)**: the NBA-derived pool/selector/diets are the sole production path (legacy BDL ingest, seed-test, candidate seams, and the shaded/`_REAL` dual table all retired); baselines re-derived (`calibrate-spacing` now also derives versatility); the coupled retune re-passed the profile **32/32** on the activated pool; the promotion manifest + activation-context gate anchor every gated run; the predeclared 6.00 pp selector band held on all three seeds (4.28–4.55 pp — the earlier seed-7 failure was resolved by the selector/pass-rate retune, no band change); the spacing baseline is derived with the shared production finisher-selection weight (`primaryPlayerWeight`), and the builder harness asserts spreads against the frozen `S2B_TARGET_SDS` contract, never the mutable live pool. **S3.a was accepted 2026-07-15**, **S3.b1 was accepted 2026-07-18**, and **partial S3.b2 was accepted 2026-07-21** with generated rim/short/shared-3PT weights, the perimeter-only long-midrange legacy fallback, and activated-pool profile PASS 32/32. **S3.c1 ran as a read-only feasibility gate and resolved to a deferred disposition 2026-08-04**: grouped 2PT/3PT conditioning is identified but no realized-rate region satisfies the FTA and FGA bands simultaneously. **Checkpoint A closed Stage 3 on 2026-12-24**, and the maintainer chose the S4 touch-by-touch rebuild. | **S4.3 — core touch loop**, on the `touch-engine` branch (`docs/TOUCH_ENGINE_PLAN.md`). |
+| **S — Simulation & data** | S1 accepted. S2a–S2c2 done, and **S2d landed (2026-07-14)**: the NBA-derived pool/selector/diets are the sole production path (legacy BDL ingest, seed-test, candidate seams, and the shaded/`_REAL` dual table all retired); baselines re-derived (`calibrate-spacing` now also derives versatility); the coupled retune re-passed the profile **32/32** on the activated pool; the promotion manifest + activation-context gate anchor every gated run; the predeclared 6.00 pp selector band held on all three seeds (4.28–4.55 pp — the earlier seed-7 failure was resolved by the selector/pass-rate retune, no band change); the spacing baseline is derived with the shared production finisher-selection weight (`primaryPlayerWeight`), and the builder harness asserts spreads against the frozen `S2B_TARGET_SDS` contract, never the mutable live pool. **S3.a was accepted 2026-07-15**, **S3.b1 was accepted 2026-07-18**, and **partial S3.b2 was accepted 2026-07-21** with generated rim/short/shared-3PT weights, the perimeter-only long-midrange legacy fallback, and activated-pool profile PASS 32/32. **S3.c1 ran as a read-only feasibility gate and resolved to a deferred disposition 2026-08-04**: grouped 2PT/3PT conditioning is identified but no realized-rate region satisfies the FTA and FGA bands simultaneously. **Checkpoint A closed Stage 3 on 2026-12-24**, and the maintainer chose the S4 touch-by-touch rebuild. | **S4.4 — defense**, on the `touch-engine` branch, after the maintainer reviews S4.3's sample games (`docs/TOUCH_ENGINE_PLAN.md`). |
 | **F — Franchise** | F1 done; **F2 accepted and merged** (`33e4926` via `c8e4b46`; schema v8, ledger-derived deterministic playoffs/champion, migration/save/playoff harnesses green). | **F3 — multi-season seam**, paused until the S4.8 cutover; F4 → F5 follow in order. |
 | **T — Transactions** | Phases 1–5b implemented; Phase 5b harness green today. `evaluateTradeForCpu` remains the documented accept-all stub. | **T-5c** is the next transaction unit but is **hard-gated on S2d + F2 + F3 + F4c + F5** — not startable yet. |
 | **U — Presentation** | App shell plus the F2 bracket/champion view: menu, league, roster, season standings/leaders/playoffs, player detail, single-game sim; API routes for players/teams/season/sim/saves. No transaction UI or offseason flow. | U1 is pinned to T-7. Read-only UI items (box-score viewer, leaders) may slot anytime per ROADMAP §7. |
