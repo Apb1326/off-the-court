@@ -18,9 +18,14 @@ export function initClock(): ClockState {
   };
 }
 
+/** Clocks hold whole tenths, so repeated subtraction cannot drift. */
+function toTenths(seconds: number): number {
+  return Math.round(seconds * 10) / 10;
+}
+
 export function advanceClock(clock: ClockState, elapsed: number): ClockState {
-  const newGameClock = Math.max(0, clock.gameClock - elapsed);
-  const newShotClock = Math.max(0, clock.shotClock - elapsed);
+  const newGameClock = toTenths(Math.max(0, clock.gameClock - elapsed));
+  const newShotClock = toTenths(Math.max(0, clock.shotClock - elapsed));
   return {
     ...clock,
     gameClock: newGameClock,
@@ -32,7 +37,7 @@ export function resetShotClock(clock: ClockState, full: boolean = true): ClockSt
   const resetTo = full ? SHOT_CLOCK_SECONDS : 14;
   return {
     ...clock,
-    shotClock: Math.min(resetTo, clock.gameClock),
+    shotClock: toTenths(Math.min(resetTo, clock.gameClock)),
   };
 }
 
