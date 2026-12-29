@@ -24,6 +24,7 @@ back into `docs/ROADMAP.md` (see §4.1's `[DIVERGENCE]` markers), never patched 
 | `S4_1_TOUCH_TARGETS_PROMPT.md` | S4.1 — touch-level and player-level targets, tiers and tolerances (no engine change) |
 | `S4_2_EVENT_STREAM_PROMPT.md` | S4.2 — completed passes in the play-by-play, with possession and step numbers (no outcome change) |
 | `S4_3_CORE_TOUCH_LOOP_PROMPT.md` | S4.3 — the half-court touch loop, on the `touch-engine` branch |
+| `S4_4_DEFENSE_PROMPT.md` | S4.4 — help, steals, blocks, fouls and contests by named defenders, on the `touch-engine` branch |
 
 The S3 prompts are deliberately sequential. S3.a lands first; S3.b1, S3.b2, and
 S3.c1 form the pre-approved first mechanics tranche; then Checkpoint A authorizes at
