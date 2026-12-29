@@ -6,7 +6,7 @@ import {
   GameState, PossessionResult, addAssistStat, addBlockStat, addFoulStat, addFreeThrowStats, addReboundStat,
   addScore, addShotStats, addTeamFoul, carryPossession, createEvent, describeShotZone, updateState,
 } from './game-state';
-import { resolveRebound } from './rebound';
+import { ReboundResult, resolveRebound } from './rebound';
 import { ShotResult, resolveFreeThrows } from './shot';
 
 export interface TakenShot {
@@ -55,17 +55,8 @@ export function finishShot(
       addReboundStat(updatedState, rebResult.rebounder.id, rebResult.type);
       event.reboundPlayerId = rebResult.rebounder.id;
     }
-    event.reboundType = rebResult.type;
-
-    updatedState.previousPossessionTurnover = false;
-    updatedState.previousPossessionLongRebound = rebResult.type === 'defensive';
-
-    if (rebResult.type === 'offensive') {
-      updatedState.clock = resetShotClock(updatedState.clock, false);
-      carryPossession(updatedState, 'paint', rebResult.rebounder?.id);
-      return { state: updatedState, switchPossession: false, isDeadBall: false };
-    }
-    return { state: updatedState, switchPossession: true, isDeadBall: false };
+    // A blocked shot never reached the rim, so the shot clock keeps running.
+    return afterRebound(updatedState, event, rebResult, false);
   }
 
   if (shotResult.fouled && !shotResult.made) {
@@ -73,7 +64,7 @@ export function finishShot(
     const ftAttempts = POINTS_BY_ZONE[shotZone] === 3 ? 3 : 2;
     const ftResult = resolveFreeThrows(finisher, finisherFatigue, ftAttempts, state.rng);
 
-    const desc = `${finisher.firstName} ${finisher.lastName} fouled on ${shotZone === 'rim' ? 'drive' : 'jumper'} by ${finisherDefender.firstName} ${finisherDefender.lastName}. FT: ${ftResult.made}/${ftResult.attempted}`;
+    const desc = `${finisher.firstName} ${finisher.lastName} fouled on a ${ftAttempts === 3 ? 'three-pointer' : shotZone === 'rim' ? 'layup' : touch?.shotStyle === 'paint' ? 'shot in the paint' : 'jumper'} by ${finisherDefender.firstName} ${finisherDefender.lastName}. FT: ${ftResult.made}/${ftResult.attempted}`;
     const event = createEvent(state, shotClockState, eventPlayType, finisher, 'foul', desc);
     event.shotZone = shotZone;
     Object.assign(event, touch);
@@ -152,19 +143,24 @@ export function finishShot(
   if (rebResult.rebounder) {
     addReboundStat(updatedState, rebResult.rebounder.id, rebResult.type);
     event.reboundPlayerId = rebResult.rebounder.id;
-    event.description += `. ${rebResult.rebounder.firstName} ${rebResult.rebounder.lastName} ${rebResult.type} rebound`;
-  } else {
-    event.description += `. Team rebound (${rebResult.type})`;
   }
-  event.reboundType = rebResult.type;
+  return afterRebound(updatedState, event, rebResult, true);
+}
 
-  updatedState.previousPossessionTurnover = false;
-  updatedState.previousPossessionLongRebound = rebResult.type === 'defensive';
+/** Who has the ball after a miss or a block. */
+function afterRebound(state: GameState, event: PlayByPlayEvent, rebound: ReboundResult, hitRim: boolean): PossessionResult {
+  const { rebounder, type } = rebound;
+  event.description += rebounder
+    ? `. ${rebounder.firstName} ${rebounder.lastName} ${type} rebound` : `. Team rebound (${type})`;
+  event.reboundType = type;
 
-  if (rebResult.type === 'offensive') {
-    updatedState.clock = resetShotClock(updatedState.clock, false);
-    carryPossession(updatedState, 'paint', rebResult.rebounder?.id);
-    return { state: updatedState, switchPossession: false, isDeadBall: false };
-  }
-  return { state: updatedState, switchPossession: true, isDeadBall: false };
+  // A team rebound went out of bounds: a dead ball, with nothing to run on.
+  const isDeadBall = rebounder === null;
+  state.previousPossessionTurnover = false;
+  state.previousPossessionLongRebound = type === 'defensive' && !isDeadBall;
+  if (type === 'defensive') return { state, switchPossession: true, isDeadBall };
+
+  if (hitRim) state.clock = resetShotClock(state.clock, false);
+  carryPossession(state, isDeadBall ? 'perimeter' : 'paint', rebounder?.id);
+  return { state, switchPossession: false, isDeadBall };
 }

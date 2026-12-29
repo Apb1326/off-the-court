@@ -8,7 +8,7 @@
 import { readFile } from 'fs/promises';
 import path from 'path';
 import { GameDiagObserver, simulateGame } from '../src/engine';
-import { ASSIST_WINDOW_SECONDS, POINTS_BY_ZONE } from '../src/engine/constants';
+import { ASSIST_WINDOW_SECONDS, OFFENSE_KEEPS_BALL_SHOT_CLOCK, POINTS_BY_ZONE } from '../src/engine/constants';
 import { generateSchedule } from '../src/engine/schedule';
 import { SeededRNG } from '../src/lib/rng';
 import { PlayByPlayEvent, StatLine } from '../src/models/game';
@@ -24,7 +24,7 @@ const MAX_DROPPED_LINES = 4; // of 400 games; the known bug runs near 1 in 1,000
 const RULES = [
   'numbering: possessions and steps start at 1 with no gaps',
   'possession keeps one team and one quarter',
-  'clocks never run backward; the shot clock resets only on an offensive rebound',
+  'clocks never run backward; the shot clock goes up only after an offensive rebound off the rim or a foul',
   'pass events carry only a passer and a different receiver, both on offense',
   'the receiver of a pass acts next, and whoever keeps the ball acts again',
   'an assist is the last pass into the make, released within the assist window',
@@ -116,7 +116,8 @@ function checkStream(events: PlayByPlayEvent[], teamOf: Map<string, string>, sho
 
     if (prev && same) {
       check(2, e.possessionTeamId === prev.possessionTeamId && e.quarter === prev.quarter, at);
-      check(3, e.shotClock <= prev.shotClock || prev.reboundType === 'offensive', at);
+      const reset = (prev.reboundType === 'offensive' && !prev.blockPlayerId) || prev.outcome === 'foul';
+      check(3, e.shotClock <= (reset ? Math.max(prev.shotClock, OFFENSE_KEEPS_BALL_SHOT_CLOCK) : prev.shotClock), at);
     }
     if (prev) check(3, e.quarter > prev.quarter || (e.quarter === prev.quarter && e.gameClock <= prev.gameClock), at);
 

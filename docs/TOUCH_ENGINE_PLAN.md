@@ -94,7 +94,7 @@ Notes for later phases:
 | Stand-in today | Replaced by |
 |---|---|
 | Turnovers are a flat chance per pass, drive and hold (`TOUCH_LOSS_*`), sized to keep the team total near today's | S4.4 |
-| Matchups never switch; no help, rotation or double-team in the half court | S4.4 |
+| Matchups hold until a substitution and never switch, even when a center has drawn a guard; no help, rotation or double-team in the half court | S4.4 |
 | Advantage is one of three levels, and nobody is named as the helper who left their man | S4.4 |
 | Shooting fouls and blocks use the old shot formula, whatever led to the shot | S4.4 |
 | Shots late in the clock lose only the existing rush penalty, so they score too well and too many are taken | S4.4, then S4.7 |

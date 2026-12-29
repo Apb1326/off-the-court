@@ -1,7 +1,7 @@
 import { Player } from '@/models/player';
 import { Advantage, PlayType } from '@/models/game';
 import {
-  TOUCH_ADVANTAGE_VALUE, TOUCH_BASE_WEIGHT, TOUCH_CHOICE_IQ_COEF, TOUCH_CHOICE_SHARPNESS, TOUCH_DRIVE_SECONDS,
+  TOUCH_ADVANTAGE_VALUE, TOUCH_BACK_OUT_MULT, TOUCH_BASE_WEIGHT, TOUCH_CHOICE_IQ_COEF, TOUCH_CHOICE_SHARPNESS, TOUCH_DRIVE_SECONDS,
   TOUCH_DRIVE_TENDENCY_COEF, TOUCH_DRIVE_TENDENCY_MEAN, TOUCH_EARLY_SHOT_MULT, TOUCH_FINISH_MULT, TOUCH_FLIGHT_SECONDS,
   TOUCH_HOLD_SECONDS, TOUCH_HOLD_SKILL_COEF, TOUCH_HOLD_SKILL_MIN,
   TOUCH_INITIATE_HOLD_MULT, TOUCH_PAINT_CATCH_MULT, TOUCH_PAINT_TENDENCY_MEAN, TOUCH_RELEASE_SECONDS,
@@ -10,6 +10,7 @@ import {
 } from '../constants';
 import { driveOdds, lossChance } from './actions';
 import { Ball, Court, advantageAfterPass, continueValue, lowerAdvantage, shotLook } from './court';
+import { pickByRoll } from './matchups';
 
 interface Valued {
   value: number;
@@ -75,7 +76,7 @@ export function weighOptions(court: Court, ball: Ball, shotClock: number, second
         + odds.stopped * playOnValue(secondsLeft - spent, lowerAdvantage(ball.advantage)),
       weight: TOUCH_BASE_WEIGHT.drive
         * (1 + TOUCH_DRIVE_TENDENCY_COEF * (tendency - 1))
-        * TOUCH_REPEAT_DRIVE_MULT ** ball.stoppedDrives
+        * TOUCH_REPEAT_DRIVE_MULT ** ball.spentDrives
         * (runsSet && DRIVE_SETS.includes(playType) ? TOUCH_SET_DRIVE_MULT : 1),
     });
   }
@@ -86,7 +87,8 @@ export function weighOptions(court: Court, ball: Ball, shotClock: number, second
     action: 'hold',
     value: playOnValue(secondsLeft - middle(TOUCH_HOLD_SECONDS), lowerAdvantage(ball.advantage)),
     weight: TOUCH_BASE_WEIGHT.hold * handling * TOUCH_REPEAT_HOLD_MULT ** ball.holds
-      * (ball.source === 'bring_up' && ball.stoppedDrives === 0 ? TOUCH_INITIATE_HOLD_MULT : 1),
+      * (ball.drove ? TOUCH_BACK_OUT_MULT : 1)
+      * (ball.source === 'bring_up' && ball.spentDrives === 0 ? TOUCH_INITIATE_HOLD_MULT : 1),
   });
 
   // Give it to each teammate.
@@ -127,10 +129,5 @@ export function weighOptions(court: Court, ball: Ball, shotClock: number, second
 
 /** Pick by weight with a roll already drawn. */
 export function chooseOption(options: Option[], roll: number): Option {
-  let left = roll * options.reduce((s, o) => s + o.weight, 0);
-  for (const o of options) {
-    left -= o.weight;
-    if (left <= 0) return o;
-  }
-  return options[options.length - 1];
+  return options[pickByRoll(options.map((o) => o.weight), roll)];
 }

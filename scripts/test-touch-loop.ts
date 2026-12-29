@@ -17,6 +17,7 @@ import { Player } from '../src/models/player';
 import { Team } from '../src/models/team';
 
 const GAMES = 150;
+const MAX_BACKED_OUT = 0.12; // share of won drives the handler then backs out
 const USAGE_GAMES = 60;
 const USAGE_MIN_RATIO = 1.25; // shots beside low-usage teammates against high-usage ones
 
@@ -33,22 +34,36 @@ function check(rule: string, ok: boolean, detail: () => unknown): void {
 const near = (a: number, b: number) => Math.abs(a - b) < 0.001;
 const BEATS = / (?:drives past|gets a step on|is cut off by) (.+)$/;
 
-function checkGame(events: PlayByPlayEvent[], where: string): void {
+let wonDrives = 0;
+let backedOut = 0;
+
+/** `whistles` holds the number of events written before each dead ball, the only time players can change. */
+function checkGame(events: PlayByPlayEvent[], whistles: Set<number>, where: string): void {
   let guarding = new Map<string, string>(); // attacker -> defender named on their drives
   events.forEach((e, i) => {
     const prev = events[i - 1] as PlayByPlayEvent | undefined;
     const same = prev?.possessionNumber === e.possessionNumber;
     const at = () => ({ where, prev, e });
 
-    // A foul can bring a substitution, which may change who guards whom.
-    if (!same || prev?.foulPlayerId) guarding = new Map();
+    if (whistles.has(i)) guarding = new Map();
     const defender = e.outcome === 'drive' ? BEATS.exec(e.description)?.[1] : undefined;
     if (e.outcome === 'drive') {
-      check('matchups hold through a possession',
+      check('matchups hold until play stops',
         defender !== undefined && (guarding.get(e.primaryPlayerId) ?? defender) === defender, at);
       guarding.set(e.primaryPlayerId, defender!);
     }
 
+    if (prev && !same && e.type === 'transition') {
+      check('a fast break needs a live ball', prev.quarter === e.quarter && (prev.stealPlayerId !== undefined
+        || (prev.reboundType === 'defensive' && prev.reboundPlayerId !== undefined)), at);
+    }
+    if (e.outcome === 'foul' && e.ballLocation === undefined && e.type !== 'transition') {
+      check('an early foul beats the shot clock', e.shotClock > 0 || e.gameClock === 0, at);
+    }
+    if (prev?.outcome === 'drive' && prev.ballLocation === 'paint') {
+      wonDrives++;
+      if (e.outcome === 'hold') backedOut++;
+    }
     if (e.ballLocation === undefined) return; // transition, or an up-front foul
     check('the clock ends on zero or above', e.gameClock >= 0 && e.shotClock >= 0, at);
     if (e.turnoverType === 'shot_clock_violation') check('a violation means the shot clock ran out', e.shotClock === 0 && e.gameClock > 0, at);
@@ -61,12 +76,15 @@ function checkGame(events: PlayByPlayEvent[], where: string): void {
       const expected = e.secondsHeld - (keeps ? prev!.secondsHeld! : 0) + (thrown ? TOUCH_FLIGHT_SECONDS : 0);
       check('no second is skipped or counted twice', near(prev!.gameClock - e.gameClock, expected), at);
       check('every decision takes time', prev!.gameClock > e.gameClock, at);
-      if (prev!.reboundType !== 'offensive') {
-        check('both clocks run together', near(prev!.gameClock - e.gameClock, prev!.shotClock - e.shotClock), at);
-      }
+      // The shot clock the play resumed on: it changes only off the rim or after a foul.
+      const offRim = prev!.reboundType === 'offensive' && !prev!.blockPlayerId;
+      const resumed = offRim ? 14 : prev!.outcome === 'foul' ? Math.max(prev!.shotClock, 14) : prev!.shotClock;
+      check('the shot clock follows the rules', near(prev!.gameClock - e.gameClock, Math.min(resumed, prev!.gameClock) - e.shotClock), at);
     }
 
-    if (e.outcome === 'drive' && same) check('a drive starts on the perimeter', prev!.ballLocation !== 'paint', at);
+    if (e.outcome === 'drive' && (prev?.outcome === 'hold' || prev?.outcome === 'pass' || prev?.outcome === 'drive')) {
+      check('a drive starts on the perimeter', prev.ballLocation !== 'paint', at);
+    }
     if (e.shotZone) {
       const paint = e.ballLocation === 'paint';
       const allowed = paint ? ['rim', 'short_midrange'].includes(e.shotZone)
@@ -113,8 +131,12 @@ async function main(): Promise<void> {
   games.forEach((g, n) => {
     const play = (diag?: GameDiagObserver) => simulateGame(
       g.home, g.away, roster(g.home.id), roster(g.away.id), g.id, 'touch', 'touch', g.seed, new Map(), diag);
-    const events = play({ onDecisionCap: () => capped++ }).playByPlay;
-    checkGame(events, g.id);
+    let written = 0;
+    const whistles = new Set<number>();
+    const events = play({
+      onDecisionCap: () => capped++, onEvent: () => written++, onDeadBall: () => whistles.add(written),
+    }).playByPlay;
+    checkGame(events, whistles, g.id);
 
     const possessions = events[events.length - 1].possessionNumber;
     const seeds = new Set(Array.from({ length: possessions }, (_, i) => possessionSeed(g.seed, i + 1)));
@@ -129,6 +151,7 @@ async function main(): Promise<void> {
     check('a possession\'s rolls do not depend on earlier ones',
       starts.length > 100 && starts.every((s, i) => s === ((i === 0 ? g.seed : possessionSeed(g.seed, i)) | 0)), () => g.id);
   });
+  check('few won drives are backed out', wonDrives > 0 && backedOut / wonDrives < MAX_BACKED_OUT, () => ({ wonDrives, backedOut }));
   check('the decision cap is never reached', capped === 0, () => capped);
 
   // Every way to shoot must leave at least one zone to shoot from.
@@ -146,6 +169,12 @@ async function main(): Promise<void> {
     check('five defenders take one player each', new Set(first.values()).size === 5, () => seed);
     const again = assignMatchups(offense, defense, first, new SeededRNG(seed + 1000));
     check('set matchups are kept', offense.every((p) => again.get(p.id) === first.get(p.id)), () => seed);
+    // A substitute takes over the first player's defender, then the first player returns for the second.
+    const sub = { ...offense[0], id: 'sub' };
+    const standing = new Map(first);
+    const during = assignMatchups([sub, ...offense.slice(1)], defense, standing, new SeededRNG(seed));
+    const after = assignMatchups([offense[0], sub, ...offense.slice(2)], defense, standing, new SeededRNG(seed));
+    check('a returning scorer does not take a defender back', after.get('sub') === during.get('sub'), () => seed);
     const four = assignMatchups(offense, defense.slice(1), first, new SeededRNG(seed));
     check('a short-handed defense covers everyone', offense.every((p) => defense.slice(1).some((d) => d.id === four.get(p.id))), () => seed);
   }
@@ -153,8 +182,12 @@ async function main(): Promise<void> {
   // Short-handed games finish: five-man rosters that lose players for good.
   for (let seed = 1; seed <= 10; seed++) {
     const exits = new Map([[offense[0].id, 300], [offense[1].id, 900], [defense[2].id, 600]]);
-    const sim = simulateGame(home, away, offense, defense, 'short', 'touch', 'touch', seed, exits, { onDecisionCap: () => capped++ });
-    checkGame(sim.playByPlay, `short-handed ${seed}`);
+    let written = 0;
+    const whistles = new Set<number>();
+    const sim = simulateGame(home, away, offense, defense, 'short', 'touch', 'touch', seed, exits, {
+      onDecisionCap: () => capped++, onEvent: () => written++, onDeadBall: () => whistles.add(written),
+    });
+    checkGame(sim.playByPlay, whistles, `short-handed ${seed}`);
     check('short-handed games finish', sim.playByPlay[sim.playByPlay.length - 1].quarter >= 4 && sim.result.homeScore !== sim.result.awayScore, () => seed);
   }
   check('the decision cap is never reached', capped === 0, () => capped);

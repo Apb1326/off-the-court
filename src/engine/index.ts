@@ -163,6 +163,7 @@ export function simulateGame(
     possessionNumber: 1,
     stepNumber: 0,
     rng: new SeededRNG(possessionSeed(seed, 1)),
+    matchups: new Map(),
     previousPossessionTurnover: false,
     previousPossessionLongRebound: false,
     homeMomentum: 0,
@@ -287,6 +288,8 @@ export function simulateGame(
       // Start new period
       gameState.clock = next;
       lastClockValue = next.gameClock;
+      gameState.previousPossessionTurnover = false;
+      gameState.previousPossessionLongRebound = false;
 
       // Reset team fouls for new quarter (regular quarters)
       if (next.quarter <= 4) {

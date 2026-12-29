@@ -4,6 +4,9 @@ import type { RuntimeMatchupBucket } from '@/data/nba/position-mapping';
 
 export const QUARTER_LENGTH_SECONDS = 720; // 12 minutes
 export const SHOT_CLOCK_SECONDS = 24;
+// NBA rule: what the offense gets after its own rebound off the rim, or at least
+// this much after a non-shooting foul on the defense.
+export const OFFENSE_KEEPS_BALL_SHOT_CLOCK = 14;
 export const OVERTIME_LENGTH_SECONDS = 300; // 5 minutes
 export const MAX_FOULS = 6;
 export const TEAM_FOUL_BONUS_THRESHOLD = 5; // per quarter
@@ -536,9 +539,9 @@ export const PRIMARY_PLAYER_MIN_WEIGHT = 0.01;
 
 // Production selector knobs. TransitionFreq is an unconditional possession share;
 // this denominator converts it to a probability conditional on the existing
-// turnover/long-rebound transition precursor gate (measured at ~40% in the
-// S2c1 diagnosis). Re-measure if that upstream gate changes.
-export const TRANSITION_ELIGIBLE_RATE = 0.40;
+// steal/live-rebound transition precursor gate (32.8% of possessions over 1,200
+// games, once dead balls stopped counting). Re-measure if that upstream gate changes.
+export const TRANSITION_ELIGIBLE_RATE = 0.33;
 // A tiny finite floor keeps malformed-but-valid zero-frequency vectors safe for
 // weightedChoice without creating meaningful mass in a category with no signal.
 export const PLAY_TYPE_SELECTOR_MIN_WEIGHT = 0.0001;
@@ -733,10 +736,20 @@ export const TOUCH_REPEAT_HOLD_MULT = 0.70;
 export const TOUCH_HOLD_SKILL_COEF = 0.8;
 export const TOUCH_HOLD_SKILL_MIN = 0.2;
 // How firmly the best handlers bring the ball up: the power on handling times
-// passing. [design] 1-4; at 1 a center brings it up nearly as often as a guard.
+// passing. [design] 1-4.
 export const TOUCH_BRING_UP_FOCUS = 2;
+// Whose job it is, whatever the ratings say: some centers rate above their
+// guards as handlers. [design] Falls from guards to centers, 0-1.
+export const TOUCH_BRING_UP_POSITION: Record<Position, number> = { PG: 1, SG: 0.8, SF: 0.6, PF: 0.35, C: 0.12 };
+// Nobody backs out of the paint after beating their man unless there is nothing
+// on. [design] 0-1.
+export const TOUCH_BACK_OUT_MULT = 0.15;
+// How firmly standing matchups follow the S3.b1 fit between scorer and defender:
+// the power on those weights. They were fitted to who guards each shot, which
+// includes switches; a coach's plan is more deliberate. [design] 1-4.
+export const TOUCH_MATCHUP_FOCUS = 2;
 // Someone who has driven into the paint is there to finish. [design] 1-10.
-export const TOUCH_FINISH_MULT = 8;
+export const TOUCH_FINISH_MULT = 7;
 // Before the set has reached the player it is for, nobody else looks for a shot
 // unless a defender is behind. [design] 0.1-1.
 export const TOUCH_EARLY_SHOT_MULT = 0.25;

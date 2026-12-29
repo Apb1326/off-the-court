@@ -1,6 +1,6 @@
 import { Player } from '@/models/player';
 import { OffensiveSystem, DefensiveSystem } from '@/models/team';
-import { advanceClock } from './clock';
+import { ClockState, advanceClock, resetShotClock } from './clock';
 import { resolveFreeThrows } from './shot';
 import { selectPlayType, selectPrimaryPlayer, checkTransitionOpportunity, explainPlayTypeSelection, getTransitionOpportunityChance } from './play-types';
 import { buildContext, shouldIntentionalFoul } from './tactics';
@@ -11,11 +11,16 @@ import {
 import { playTouches } from './touch/loop';
 import { playTransitionChain } from './transition-chain';
 import {
-  NON_SHOOTING_FOUL_RATE, TEAM_FOUL_BONUS_THRESHOLD,
+  NON_SHOOTING_FOUL_RATE, OFFENSE_KEEPS_BALL_SHOT_CLOCK, TEAM_FOUL_BONUS_THRESHOLD,
   COAST_LEAD_START, COAST_LEAD_FULL, COAST_SHOT_EFFORT_MAX,
 } from './constants';
 
 export type { GameState, PossessionResult } from './game-state';
+
+/** A foul before anyone acts has to come before the shot clock runs out. */
+function foulTime(clock: ClockState, seconds: number): number {
+  return clock.shotClock < clock.gameClock ? Math.min(seconds, Math.max(0, clock.shotClock - 0.1)) : seconds;
+}
 
 export function simulatePossession(
   state: GameState,
@@ -54,11 +59,11 @@ export function simulatePossession(
   // Intentional foul: the trailing defense fouls late to stop the clock and get
   // the ball back, sending the ball handler to the line.
   if (shouldIntentionalFoul(-scoreDiff, ctx.secondsLeft)) {
-    const clock = advanceClock(state.clock, state.rng.nextInt(2, 4));
+    const clock = advanceClock(state.clock, foulTime(state.clock, state.rng.nextInt(2, 4)));
     const fouled = offPlayers[0];
     const fouler = defPlayers[state.rng.nextInt(0, defPlayers.length - 1)];
     const ft = resolveFreeThrows(fouled, state.fatigue.get(fouled.id) ?? 0, 2, state.rng);
-    const desc = `Intentional foul on ${fouled.firstName} ${fouled.lastName}. FT: ${ft.made}/${ft.attempted}`;
+    const desc = `Intentional foul on ${fouler.lastName}, ${fouled.firstName} ${fouled.lastName} to the line. FT: ${ft.made}/${ft.attempted}`;
     const event = createEvent(state, clock, 'isolation', fouled, 'foul', desc);
     event.foulPlayerId = fouler.id;
     event.freeThrowsMade = ft.made;
@@ -80,7 +85,7 @@ export function simulatePossession(
   const defQIdx = Math.min(state.clock.quarter - 1, 3);
   const defFoulsBefore = isHome ? state.teamFouls.away[defQIdx] : state.teamFouls.home[defQIdx];
   if (state.rng.nextBool(NON_SHOOTING_FOUL_RATE)) {
-    const clock = advanceClock(state.clock, state.rng.nextInt(2, 5));
+    const clock = advanceClock(state.clock, foulTime(state.clock, state.rng.nextInt(2, 5)));
     const fouler = defPlayers[state.rng.nextInt(0, defPlayers.length - 1)];
     const inPenalty = defFoulsBefore + 1 >= TEAM_FOUL_BONUS_THRESHOLD;
 
@@ -104,13 +109,15 @@ export function simulatePossession(
     }
 
     const event = createEvent(state, clock, 'isolation', offPlayers[0], 'foul',
-      `Loose-ball foul on ${fouler.firstName} ${fouler.lastName}`);
+      `Non-shooting foul on ${fouler.firstName} ${fouler.lastName}`);
     event.foulPlayerId = fouler.id;
     const ns = updateState(state, clock, event);
     addFoulStat(ns, fouler.id);
     addTeamFoul(ns, !isHome, state.clock.quarter);
     ns.previousPossessionTurnover = false;
     ns.previousPossessionLongRebound = false;
+    // The offense gets at least 14 seconds back.
+    if (ns.clock.shotClock < OFFENSE_KEEPS_BALL_SHOT_CLOCK) ns.clock = resetShotClock(ns.clock, false);
     carryPossession(ns, 'perimeter');
     return { state: ns, switchPossession: false, isDeadBall: true };
   }

@@ -4,13 +4,11 @@ import { SeededRNG } from '@/lib/rng';
 import { ClockState } from './clock';
 
 /**
- * What a half-court possession keeps when it goes on after an offensive rebound
- * or a non-penalty foul. Ignored once possessionNumber moves on.
+ * Where a half-court possession picks up after an offensive rebound or a
+ * non-penalty foul. Ignored once possessionNumber moves on.
  */
 export interface TouchCarry {
   possessionNumber: number;
-  /** Offensive player id -> the defender guarding them. */
-  matchups: ReadonlyMap<string, string>;
   /** Where the next touch starts. */
   start: BallLocation;
   /** Who starts with the ball; unset means choose one. */
@@ -35,6 +33,8 @@ export interface GameState {
   stepNumber: number;       // last step written; assigned only in appendEvent
   rng: SeededRNG;           // this possession's own stream; replaced by the game loop
   touch?: TouchCarry;
+  /** Player id -> the defender guarding them, both teams. Holds until one of the two leaves the floor. */
+  matchups: Map<string, string>;
   previousPossessionTurnover: boolean;
   previousPossessionLongRebound: boolean;
   homeMomentum: number; // live hot/cold swing, decays each possession
@@ -83,11 +83,9 @@ export interface PossessionResult {
   isDeadBall: boolean;
 }
 
-/** The same possession goes on, starting from here; its matchups hold. */
+/** The same possession goes on, starting from here. */
 export function carryPossession(state: GameState, start: BallLocation, handlerId?: string): void {
-  const matchups = state.touch?.possessionNumber === state.possessionNumber
-    ? state.touch.matchups : new Map<string, string>();
-  state.touch = { possessionNumber: state.possessionNumber, matchups, start, handlerId };
+  state.touch = { possessionNumber: state.possessionNumber, start, handlerId };
 }
 
 // --- Writing events ---------------------------------------------------------

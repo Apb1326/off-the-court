@@ -41,7 +41,8 @@ export interface Ball {
   advantagePassed: boolean;
   /** The ball is in the paint because this player drove it there. */
   drove: boolean;
-  stoppedDrives: number;
+  /** Drives this touch that were cut off or backed out. */
+  spentDrives: number;
   /** Holds so far in this touch, not counting the bring-up. */
   holds: number;
 }

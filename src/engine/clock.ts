@@ -2,6 +2,7 @@ import {
   QUARTER_LENGTH_SECONDS,
   OVERTIME_LENGTH_SECONDS,
   SHOT_CLOCK_SECONDS,
+  OFFENSE_KEEPS_BALL_SHOT_CLOCK,
 } from './constants';
 
 export interface ClockState {
@@ -34,7 +35,7 @@ export function advanceClock(clock: ClockState, elapsed: number): ClockState {
 }
 
 export function resetShotClock(clock: ClockState, full: boolean = true): ClockState {
-  const resetTo = full ? SHOT_CLOCK_SECONDS : 14;
+  const resetTo = full ? SHOT_CLOCK_SECONDS : OFFENSE_KEEPS_BALL_SHOT_CLOCK;
   return {
     ...clock,
     shotClock: toTenths(Math.min(resetTo, clock.gameClock)),

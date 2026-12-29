@@ -79,7 +79,7 @@ export function playTransitionChain(state: GameState, input: ChainInput): Posses
   );
 
   if (turnoverResult.occurred) {
-    let desc = `${primaryPlayer.firstName} ${primaryPlayer.lastName} turnover (${turnoverResult.type})`;
+    let desc = `${primaryPlayer.firstName} ${primaryPlayer.lastName} turnover (${turnoverResult.type?.replaceAll('_', ' ')})`;
     if (turnoverResult.stealBy) {
       desc = `${turnoverResult.stealBy.firstName} ${turnoverResult.stealBy.lastName} steals from ${primaryPlayer.firstName} ${primaryPlayer.lastName}`;
     }
@@ -93,10 +93,12 @@ export function playTransitionChain(state: GameState, input: ChainInput): Posses
 
     const newState = updateState(state, newClock, event);
     addTurnoverStats(newState, primaryPlayer.id, turnoverResult.stealBy?.id);
-    newState.previousPossessionTurnover = true;
+    // Only a steal leaves the ball live to run with.
+    const live = turnoverResult.stealBy !== undefined;
+    newState.previousPossessionTurnover = live;
     newState.previousPossessionLongRebound = false;
 
-    return { state: newState, switchPossession: true, isDeadBall: false };
+    return { state: newState, switchPossession: true, isDeadBall: !live };
   }
 
   // --- Ball-movement chain --------------------------------------------------
@@ -186,9 +188,9 @@ export function playTransitionChain(state: GameState, input: ChainInput): Posses
       appendPasses(state, passes, playType, toElapsed);
       const ns = updateState(state, toClock, event);
       addTurnoverStats(ns, finisher.id, stolen ? stealer.id : undefined);
-      ns.previousPossessionTurnover = true;
+      ns.previousPossessionTurnover = stolen;
       ns.previousPossessionLongRebound = false;
-      return { state: ns, switchPossession: true, isDeadBall: false };
+      return { state: ns, switchPossession: true, isDeadBall: !stolen };
     }
 
     // The ball moves to a teammate, weighted toward the open shooter via the

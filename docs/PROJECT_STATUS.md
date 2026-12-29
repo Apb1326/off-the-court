@@ -148,16 +148,39 @@ Half-court gate, bands fixed before tuning. Eight tuning rounds on seed 2026:
 
 | Measure, per team-game unless noted | Accept | 2026 | 7 | 42 | 123 |
 |---|---|---:|---:|---:|---:|
-| Passes per half-court possession, before a rebound | 2.10–2.50 | 2.18 | 2.18 | 2.18 | 2.18 |
-| Half-court possessions with no pass | 9–18% | 15.4% | 15.3% | 15.3% | 15.4% |
-| Half-court passes | 160–189 | 178.4 | 178.6 | 178.4 | 177.9 |
-| Front-court touches outside transition | 187–211 | 194.9 | 195.1 | 194.8 | 194.5 |
-| Possessions | 99–105 | 101.0 | 101.1 | 101.3 | 101.1 |
+| Passes per half-court possession, before a rebound | 2.10–2.50 | 2.14 | 2.14 | 2.14 | 2.14 |
+| Half-court possessions with no pass | 9–18% | 16.9% | 16.8% | 16.8% | 17.0% |
+| Half-court passes | 160–189 | 179.4 | 179.9 | 179.8 | 179.3 |
+| Front-court touches outside transition | 187–211 | 196.0 | 196.7 | 196.4 | 196.0 |
+| Possessions | 99–105 | 103.4 | 103.7 | 103.7 | 103.6 |
 
 The other three seeds were checked twice. Round 7 passed on all four, but reading the sample
 games showed players dribbling in place for most of a possession and centers bringing the ball
 up. Round 8 fixed both, and all four seeds were run again. A clock fix in transition followed
-(a play with under a second left could add time); the table is from after it.
+(a play with under a second left could add time).
+
+**Review fixes (2026-12-28).** Three independent readers of the sample quarters found six
+problems, and a separate check of each fix found a few more. The table above is from after
+all of them:
+
+- Matchups now hold from one possession to the next while both players are on the floor, and
+  a returning player does not take back a defender who has moved on. They were redrawn every
+  possession.
+- 7% of won drives are backed out, down from 26%.
+- Only a steal or a credited defensive rebound can start a fast break, and never across a
+  period. `TRANSITION_ELIGIBLE_RATE` was re-measured for this, 0.40 to 0.33.
+- A block leaves the shot clock running; a non-shooting foul brings it up to at least 14. A
+  foul before the first touch can no longer come after the shot clock has run out.
+- Position now weighs on who brings the ball up (centers 1%, down from 5%).
+- Foul, block and turnover wording says what happened.
+
+They cost the profile six stats (19 out before, 25 now). With the dead-ball rule alone,
+fast breaks fell to 16.5% of possessions and points stood at 114.7. Re-measuring the rate put
+fast breaks back at 20.0% (target 19.7%), and with the small finishing change that gave
+points 118.4 and pace 103.4. The lower total had come from too few fast breaks. Nothing was
+tuned to hide it; S4.7 owns the total. No gate band moved.
+Known and left alone: a center can still draw a guard, and now keeps the assignment
+until someone is substituted (S4.4).
 
 | Round | Passes per possession | No pass | Passes | Touches | Pace | Points | Main change |
 |---|---:|---:|---:|---:|---:|---:|---|
@@ -169,18 +192,19 @@ up. Round 8 fixed both, and all four seeds were run again. A clock fix in transi
 | 6 | 2.26 | 14.1% | 194 | 211 | 106.4 | 121.9 | smaller advantage bonus, longer inbound |
 | 7 | 2.13 | 14.9% | 174 | 190 | 100.5 | 113.6 | longer holds |
 | 8 | 2.18 | 15.4% | 178 | 195 | 101.0 | 114.0 | repeated holds fade, better handlers bring it up |
+| review fixes | 2.14 | 16.9% | 179 | 196 | 103.4 | 118.4 | six fixes above; finish weight 8 to 7 |
 
 | Check | Result |
 |---|---|
-| profile stdout (branch only) | FAIL, 19 of 32 out; SHA-256 `bf603bd241b419b5212e392ae4ded1b79b1f0e4c9a22ac98618dfc461105aee2` |
-| calibrate stdout (branch only) | exit 0; SHA-256 `d5bd2d2ede1dc449b0f853418cfa82af5b51933e14a0ae773755d5d390936e71` |
-| `test-touch-loop.ts` (new) | PASS; fails as it should when a perimeter catch may shoot at the rim, or when possessions share one random stream |
-| `test-event-stream.ts` (rules 5, 6, 7 and 10 updated) | PASS on 400 games, and on 3,600 in a wider run |
+| profile stdout (branch only) | FAIL, 25 of 32 out; SHA-256 `114de25d8516b0f0665194e3a8da1f26f75f68ae0e9d37ed61b5633c155913b4` |
+| calibrate stdout (branch only) | exit 0; SHA-256 `5e39c829b25386d4db431e80967d8edf2aaa11114c76ed7558657272f5b95372` |
+| `test-touch-loop.ts` (new) | PASS; fails as it should when a perimeter catch may shoot at the rim, when possessions share one random stream, or when any of the reviewed bugs it covers is put back |
+| `test-event-stream.ts` (rules 3, 5, 6, 7 and 10 updated) | PASS on 400 games, and on 3,600 in a wider run |
 | typecheck, determinism, spacing A/B, defense A/B, coasting, foul-out, forced exits, season, injuries, saves, migration, S3.b1 and S3.b2 harnesses, target, lineup and league `--check` | PASS |
 | `derive-s3c1-shooting-fouls.ts --check` | FAIL, expected: the report measures the engine on `main`; S4.4 owns it |
 | `test-playoffs.ts`, `test-s2c1-r.ts` | fail as on `main` |
 | `npm run lint` | 4 errors, as on `main`; one warning fewer |
-| Median time per game | 7.9 ms (1.3 on `main`, budget 10) |
+| Median time per game | about 8.6 ms (1.3 on `main`, budget 10) |
 | `docs/TOUCH_TARGETS.md` | front-court touch definition corrected, no target or tolerance changed; SHA-256 `f15ca19bbe87aff0f7cd9294001980f2c0fa3dd7758743d293e53e0a2d5b56c9` |
 
 Profile misses and who owns them. Points, FG%, assists, turnovers and average margin (12.8) are in band.
