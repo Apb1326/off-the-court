@@ -196,7 +196,7 @@ Tune on seed 2026. You may change constants added here and S4.3 constants tagged
 
 ## Part K — sample games
 
-Print the full first quarter, with every touch, of LAL at BOS seed 101, OKC at DEN seed 102, CHA at DET seed 103 and SAS at UTA seed 104. The first three repeat S4.3 so they can be compared; the fourth has two elite shot blockers. Do not swap them. `print-game.ts` must name the helper, the open player, the double-team and the fouled player in plain words.
+Print the full first quarter, with every touch, of LAL at BOS seed 101, OKC at DEN seed 102, CHA at DET seed 103 and SAS at POR seed 104. The first three repeat S4.3 so they can be compared; the fourth has some of the league's best shot blockers (Victor Wembanyama against Robert Williams III and Donovan Clingan). Do not swap them. `print-game.ts` must name the helper, the open player, the double-team and the fouled player in plain words.
 
 Read them yourself first and list what does not look like basketball. Save them outside the repository and hand them over with the report.
 
