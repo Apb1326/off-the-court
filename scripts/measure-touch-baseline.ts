@@ -51,7 +51,7 @@ async function main(): Promise<void> {
     stats: { stl: 0, blk: 0, oreb: 0, dreb: 0, ast: 0 },
   }]));
   const teamLines = new Map<string, TeamLine>();
-  const engine: Counts = { andOnes: 0, madeFg: 0, steals: 0, teamGames: 0 };
+  const engine: Counts = { andOnes: 0, badPassSteals: 0, lostBallSteals: 0, madeFg: 0, steals: 0, teamGames: 0 };
   const passCounts = new Map<number, number>();
 
   for (const g of generateSchedule(teams, rng)) {
@@ -71,6 +71,8 @@ async function main(): Promise<void> {
       if (e.outcome === 'made_shot' || e.outcome === 'and_one') engine.madeFg++;
       if (e.outcome === 'and_one') engine.andOnes++;
       if (e.stealPlayerId) engine.steals++;
+      if (e.stealCause === 'bad_pass') engine.badPassSteals++;
+      if (e.stealCause === 'lost_ball') engine.lostBallSteals++;
     }
     for (const side of [sim.boxScore.homeTeam, sim.boxScore.awayTeam]) {
       for (const line of side.players) {
@@ -92,7 +94,7 @@ async function main(): Promise<void> {
   const targets = collectTouchTargets();
   console.log(`Touch baseline: ${engine.teamGames / 2} games, seed ${seed}, ${engine.eligible} players past the minutes filter\n`);
   // Measures whose engine counts exist today; everything else needs touches.
-  const emitted = (key: string) => /^(top|pos|team|usage)\.|^andOneRate$/.test(key);
+  const emitted = (key: string) => /^(top|pos|team|usage|steals)\.|^andOneRate$/.test(key);
   for (const tier of ['ENFORCED', 'VALIDATION', 'INFORMATIONAL'] as const) {
     console.log(tier);
     console.log('  ' + 'Measure'.padEnd(62) + 'Target'.padStart(9) + 'Tol'.padStart(8) + 'Engine'.padStart(13) + '  Within');
