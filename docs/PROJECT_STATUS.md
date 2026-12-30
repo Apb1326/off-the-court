@@ -1,6 +1,6 @@
 # Project status — verified snapshot
 
-> **Date:** 2026-12-28 · **Active unit:** S4, the touch-by-touch engine · **Partial S3.b2 acceptance (current engine baseline):** profile PASS 32/32, stdout SHA-256 `4d57f971ce39a8c6ef944828c710f31608223bfcb1f6319c6d0daee974a6c368` · **S3.b2 decision diagnostic:** `c147250bf80c745f700947f92f1585643d8d2cae6ea0fb00269cdd7b47cc448d` · **S3.b1 implementation:** `d574f93` · **Review fix:** `f313250` · **Finalized prompt:** `eaf120c` · **Merged F2 implementation:** `694886f` · **Accepted F2 repair:** `33e4926`, merged by `c8e4b46` · **Save schema:** v8 · **NBA data schema:** 3
+> **Date:** 2026-12-29 · **Active unit:** S4, the touch-by-touch engine · **Partial S3.b2 acceptance (current engine baseline):** profile PASS 32/32, stdout SHA-256 `4d57f971ce39a8c6ef944828c710f31608223bfcb1f6319c6d0daee974a6c368` · **S3.b2 decision diagnostic:** `c147250bf80c745f700947f92f1585643d8d2cae6ea0fb00269cdd7b47cc448d` · **S3.b1 implementation:** `d574f93` · **Review fix:** `f313250` · **Finalized prompt:** `eaf120c` · **Merged F2 implementation:** `694886f` · **Accepted F2 repair:** `33e4926`, merged by `c8e4b46` · **Save schema:** v8 · **NBA data schema:** 3
 >
 > This file answers "where is the project right now?" with executable evidence. It owns
 > **nothing else**: `AGENTS.md` (hard rules) > `docs/TRANSACTIONS_ROADMAP.md` (transaction
@@ -11,7 +11,7 @@
 > run changes the picture; correct stale entries with evidence rather than silently
 > rewriting them.
 
-## Verification evidence (through 2026-12-28)
+## Verification evidence (through 2026-12-29)
 
 ### S3 Checkpoint A (2026-12-24, read-only on `main` at `a60cebd`)
 
@@ -235,6 +235,99 @@ minute 0.70 (0.17–0.20 on `main`, target 0.93), and steals per 36 for the top 
   enough yet, so waiting costs too little.
 - 9.9 pull-ups per team-game against 22.3.
 - Teams do not hold for the last shot of a period.
+
+### S4.4 defense (`touch-engine` branch only)
+
+Matchups by size and skill, help, switches after help, double-teams, steals, openness, blocks
+and fouls now happen during the touches, and each is credited to the defender who did it.
+**The profile still fails on this branch, as planned, until S4.7.**
+
+Defense gate, bands fixed before tuning. Ten tuning rounds on seed 2026:
+
+| Measure, per team-game unless noted | Accept | 2026 | 7 | 42 | 123 |
+|---|---|---:|---:|---:|---:|
+| Turnovers | 13.1–15.1 | 13.97 | 14.01 | 14.18 | 14.15 |
+| Steals | 7.4–8.6 | 7.49 | 7.52 | 7.65 | 7.60 |
+| Half-court steals that come off a pass | 55–69% | 61.6% | 62.0% | 62.4% | 61.0% |
+| Steals per 36, top 15 | 1.95–2.75 | 2.16 | 2.13 | 2.15 | 2.04 |
+| Team steal leader's share | ≤ 20% | 18.0% | 18.1% | 17.5% | 17.7% |
+| Blocks | 4.5–5.5 | 5.12 | 5.13 | 5.12 | 5.10 |
+| Blocks per 36, top 15 | 2.1–3.0 | 2.27 | 2.19 | 2.25 | 2.26 |
+| Same-player block correlation | ≥ 0.70 | 0.87 | 0.86 | 0.85 | 0.85 |
+| And-one rate per made shot | 4.6–6.6% | 5.4% | 5.4% | 5.5% | 5.4% |
+| Free-throw attempts | 20.3–24.3 | 22.3 | 22.6 | 22.5 | 22.1 |
+| Open share of threes, half court | 44–55% | 47.2% | 47.4% | 47.3% | 47.3% |
+| Open share of twos, half court | 4–11% | 6.3% | 6.3% | 6.2% | 6.3% |
+| Effective shooting under 4 seconds | 41–46% | 43.6% | 43.5% | 43.4% | 43.6% |
+| Passes per half-court possession, before a rebound | 2.10–2.50 | 2.13 | 2.13 | 2.13 | 2.13 |
+| Half-court possessions with no pass | 9–18% | 17.0% | 17.0% | 17.1% | 16.9% |
+| Half-court passes | 160–189 | 184.9 | 185.3 | 185.0 | 185.3 |
+| Front-court touches outside transition | 187–211 | 199.6 | 200.0 | 199.7 | 200.1 |
+| Possessions | 99–105 | 102.6 | 102.8 | 102.9 | 102.8 |
+
+The other three seeds were run twice. They passed after round 10. The new tests then found a
+bug: when a pass went to a player left open, the defender who had left still counted as
+guarding them, and could foul them. It was fixed with no constant changed, and all four seeds were run again; the table is
+from after the fix.
+
+**The S3.c1 conflict is resolved.** Free throws, and-ones and attempts are in band together.
+Attempts fell from 91.2 to 90.0; the prompt predicted a fall of one to two.
+
+| Round | What changed | What moved |
+|---|---|---|
+| 1 | first reading | steals 7.1, blocks 3.9, free throws 19.3, attempts 87.2, possessions 98.6 |
+| 2 | more steals, blocks and fouls; tighter defense late; shorter holds | all five up |
+| 3 | openness of threes; help on paint catches; contest effect re-measured | open threes near 49% |
+| 4 | fouls, blocks, late clock, pass weight | free throws in band |
+| 5–6 | blocks bend upward for elite blockers; late clock harder | top-15 blocks up |
+| 7–8 | more help, given mostly by the best rim protector | gate passed |
+| 9 | after reading games: size counts for more in matchups, handlers look for the open man | too many passes |
+| 10 | pass weight, open-man weight, charges, elite blocks, holds | gate passed |
+
+| Check | Result |
+|---|---|
+| profile stdout (branch only) | FAIL, 19 of 32 out (24 before); SHA-256 `a3a47b2ded2e4a29c8b8f86e260120729bcb50420edde9114057c63d60909871` |
+| calibrate stdout (branch only) | exit 0; SHA-256 `6bb5bb13a1bd373f66b447a4af6779ea023e54380f5d385c707de9f26ca12a20` |
+| `test-touch-loop.ts` (defense rules and mechanics added) | PASS; fails as it should when steals go to the best thief instead of the man in the play, when switches outlive the possession, when penalty free throws go to the wrong player, and when offensive fouls count as team fouls |
+| `test-event-stream.ts` (off-ball fouls allowed in rule 5; rules 12 and 13 added) | PASS; fails when a foul is counted twice |
+| `test-spacing-ab.ts` | PASS, +7.1 rim and +2.5 TS. Raised from 60 to 300 games, thresholds unchanged: at 60 the new engine read +1.5 and just failed, which was sampling noise |
+| typecheck, determinism, defense A/B, coasting, foul-out, forced exits, season, monotonic, injuries, saves, migration, S3.b1 and S3.b2 harnesses, target, lineup and league `--check` | PASS |
+| `npm run lint` | 0 errors and 83 warnings (4 and 84 before; the four errors were in the deleted S3.c1 script) |
+| `test-playoffs.ts` | fails the one check that it fails on `main` |
+| `test-s2c1-r.ts` | fails its save check, as on `main`; the selector band holds on all three seeds |
+| Time per game | about 20 ms (8.6 before, budget 50) |
+| `scripts/derive-s3c1-shooting-fouls.ts` | deleted; its report is frozen |
+
+Profile misses and who owns them. Pace, attempts, free throws, rebounds, steals, blocks,
+turnovers and average margin are in band.
+
+| Measure | Target | Before | Now | Owner |
+|---|---:|---:|---:|---|
+| Points | 114.5 | 118.4 | 121.7 | S4.7 |
+| Points per possession | 1.123 | 1.143 | 1.186 | S4.7 |
+| FG% | 47.1% | 47.6% | 49.2% | S4.7 |
+| FG% at the rim / short midrange / long midrange | 66.6 / 44.1 / 41.3% | 67.5 / 45.9 / 44.8% | 74.1 / 48.6 / 44.6% | S4.7 |
+| 3P% / attempts | 36.2% / 36.6 | 38.6% / 38.2 | 38.6% / 40.6 | S4.5 (shot mix), S4.7 |
+| Rim share / mid share / three share | 28.7 / 30.4 / 40.9% | 22.1 / 36.0 / 41.9% | 20.9 / 34.0 / 45.1% | S4.5 |
+| Assists | 26.7 | 27.0 | 28.4 | S4.5, S4.7 |
+
+**Why FG% rose.** A fouled miss is not an attempt, and there
+are now far more of them (7.6 fouled missed twos per team-game, NBA 7.3) and fewer and-ones. That lifts
+FG% near the rim without the ball going in more often: counting fouled shots and leaving out blocks,
+twos went in 52.7% of the time against 53.8% before. The base percentages were tuned for the old foul rule
+and must come down in S4.7.
+
+**Known weak spots, not caught by the gate:**
+
+- The best rim protectors are still held back. Wembanyama blocks about 1.8 per 36 against a real 3.8.
+- 19.5% of half-court shots have a defender within two feet, against 11.6%. Total openness is
+  right at the open end and too tight at the other.
+- 25% of shots come with under 7 seconds left, against 18% (31% before).
+- 6.9 fouls per team-game away from a shot, against 5.8 plus 1.2 loose-ball fouls.
+- 9.9 pull-ups and 44.9 drives per team-game against 22.3 and 47.8 (S4.5).
+- Only guards are protected from centers, so a center can still guard a big wing such as
+  Dončić.
+- Team fouls carry from the fourth quarter into overtime. This was so before S4.4.
 
 ### F2 playoffs acceptance repair (accepted and merged)
 
@@ -621,8 +714,7 @@ source and the runs above.
 - **Stage 3 is closed.** No S3.c2/c3/d/e/f item may be built on its own; S3.g stays dormant.
 - **The four approved `AGENTS.md` exceptions apply only to S4 work**, as listed in
   `docs/TOUCH_ENGINE_PLAN.md`. Work on `main` follows `AGENTS.md` as written until cutover.
-- **The S3.c1 finding carries into S4.** FGA sits `0.29` above its floor in the current engine,
-  and fouled misses trade directly against attempts. S4.7 tunes fouls, attempts and pace together.
+- **The S3.c1 conflict is resolved on `touch-engine` by S4.4.** `main` still has the old foul rule.
 - **T-5c and everything after it** (trade AI, ecosystem, RFA, draft) is blocked on the
   remaining pre-baseline chain S4 → F3 → F4c → F5 (S2d and F2 are done).
 - Do **not** reintroduce a runtime selector/table/pool mode — the production interface

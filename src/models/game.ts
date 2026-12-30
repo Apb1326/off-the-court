@@ -109,6 +109,9 @@ export type BallLocation = 'backcourt' | 'perimeter' | 'paint';
 /** How far the defense is behind: level, half a step late, or beaten. */
 export type Advantage = 'none' | 'half' | 'beaten';
 
+/** How close the defender is at release: 6+ feet, 4-6, 2-4 and 0-2 in NBA tracking terms. */
+export type ContestLevel = 'open' | 'lightly_contested' | 'contested' | 'heavily_contested';
+
 export interface PlayByPlayEvent {
   /**
    * Goes up when the ball changes teams or a new period starts. An offensive
@@ -161,6 +164,16 @@ export interface PlayByPlayEvent {
   shotStyle?: 'jumper' | 'paint';
   /** Turnovers only: the ball was lost while driving. */
   duringDrive?: true;
+  /** Shots only: how close the defender was at release. */
+  contest?: ContestLevel;
+  /** The second defender in the play: helping, doubling, or stealing it from the lane. */
+  helpPlayerId?: string;
+  /** Whose defender left to help or double. */
+  openPlayerId?: string;
+  /** Two defenders are on the ball. */
+  doubleTeam?: true;
+  /** Fouls only: committed away from the ball, on primaryPlayerId. */
+  offBall?: true;
 
   homeScore: number;
   awayScore: number;

@@ -30,7 +30,6 @@
   (`scripts/validate-lineups.ts`) · `docs/S3B1_MATCHUP_DERIVATION.md`
   (`scripts/derive-s3b1-matchups.ts`) · `docs/S3B2_DEFENDER_INFLUENCE.md`
   (`scripts/derive-s3b2-defender-influence.ts`) ·
-  `docs/S3C1_SHOOTING_FOUL_FEASIBILITY.md` (`scripts/derive-s3c1-shooting-fouls.ts`) ·
   `docs/TOUCH_TARGETS.md` (`scripts/derive-touch-targets.ts`).
   Generated docs carry measurements and
   provenance only; status and interpretation live in ROADMAP/PROJECT_STATUS.
@@ -44,4 +43,5 @@
   stopped writing them: `docs/S2A_LEAGUE_COVERAGE.md`, `docs/S2B_RATINGS_CONTRACT.md`,
   `docs/S2C1_TENDENCIES_CONTRACT.md`, `docs/S2C1_R_SELECTION_DIAGNOSIS.md`,
   `docs/S2C2_ASSIST_AND_DIET_REPORT.md` · `docs/S2D_PREFLIGHT.md` and
-  `docs/S2D_ACTIVATION_CONTEXT.md` (S2d evidence records).
+  `docs/S2D_ACTIVATION_CONTEXT.md` (S2d evidence records) ·
+  `docs/S3C1_SHOOTING_FOUL_FEASIBILITY.md` (frozen at S4.4, when its generator was deleted).

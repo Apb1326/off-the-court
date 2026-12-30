@@ -73,7 +73,7 @@ export function playTransitionChain(state: GameState, input: ChainInput): Posses
 
   // Turnover check (defensive pressure + the chaos of a double-team add risk)
   const turnoverResult = checkTurnover(
-    primaryPlayer, primaryFatigue, defPlayers,
+    primaryPlayer, primaryFatigue, [defender], // the player guarding the ball, not the best thief on the floor
     state.fatigue, playType, state.rng,
     pressure.stealMult * (doubleTeamed ? 1.3 : 1),
   );
@@ -90,6 +90,7 @@ export function playTransitionChain(state: GameState, input: ChainInput): Posses
       event.stealPlayerId = turnoverResult.stealBy.id;
       event.stealCause = 'lost_ball'; // checkTurnover models a strip of the handler
     }
+    if (turnoverResult.type === 'offensive_foul') event.foulPlayerId = primaryPlayer.id;
 
     const newState = updateState(state, newClock, event);
     addTurnoverStats(newState, primaryPlayer.id, turnoverResult.stealBy?.id);
@@ -155,11 +156,16 @@ export function playTransitionChain(state: GameState, input: ChainInput): Posses
     const thisPassSeconds = state.rng.nextInt(PASS_TIME_MIN, PASS_TIME_MAX);
     passSeconds += thisPassSeconds;
 
+    // The ball moves to a teammate, weighted toward the open shooter via the
+    // spacing model (openManWeight). When a live advantage is being exploited the
+    // weighting sharpens toward the shot worth creating.
+    const receiver = selectReceiver(candidates, advantageActive, state.rng);
+    const guard = selectDefender(defPlayers, receiver, state.rng, 'spot_up');
+
     // Bad-pass / steal risk on the pass itself — small, centered on passer skill
-    // and the best defender's hands; a kick-out out of a double-team is riskier.
+    // and the receiver's defender's hands; a kick-out out of a double-team is riskier.
     const skillNorm = (finisher.ratings.passing + finisher.ratings.offensiveIQ) / 2 / 80;
-    const stealer = bestStealer(defPlayers, state.fatigue);
-    const stealNorm = getEffectiveRating(stealer.ratings.steal, state.fatigue.get(stealer.id) ?? 0) / 80;
+    const stealNorm = getEffectiveRating(guard.ratings.steal, state.fatigue.get(guard.id) ?? 0) / 80;
     let toRisk = PASS_TURNOVER_BASE
       - PASS_TURNOVER_SKILL_COEF * (skillNorm - 0.5)
       + PASS_TURNOVER_STEAL_COEF * (stealNorm - 0.5);
@@ -175,28 +181,23 @@ export function playTransitionChain(state: GameState, input: ChainInput): Posses
       const toClock = advanceClock(state.clock, toElapsed);
       const toType: TurnoverType = stolen ? 'steal' : 'bad_pass';
       const desc = stolen
-        ? `${stealer.firstName} ${stealer.lastName} steals the pass from ${finisher.firstName} ${finisher.lastName}`
+        ? `${guard.firstName} ${guard.lastName} steals the pass from ${finisher.firstName} ${finisher.lastName}`
         : `Bad pass by ${finisher.firstName} ${finisher.lastName} (turnover)`;
       // PBP events carry the possession's ORIGINATING play-type label (Synergy
       // semantics); shot math still uses the physical finisher action.
       const event = createEvent(state, toClock, playType, finisher, 'turnover', desc);
       event.turnoverType = toType;
       if (stolen) {
-        event.stealPlayerId = stealer.id;
+        event.stealPlayerId = guard.id;
         event.stealCause = 'bad_pass';
       }
       appendPasses(state, passes, playType, toElapsed);
       const ns = updateState(state, toClock, event);
-      addTurnoverStats(ns, finisher.id, stolen ? stealer.id : undefined);
+      addTurnoverStats(ns, finisher.id, stolen ? guard.id : undefined);
       ns.previousPossessionTurnover = stolen;
       ns.previousPossessionLongRebound = false;
       return { state: ns, switchPossession: true, isDeadBall: !stolen };
     }
-
-    // The ball moves to a teammate, weighted toward the open shooter via the
-    // spacing model (openManWeight). When a live advantage is being exploited the
-    // weighting sharpens toward the shot worth creating.
-    const receiver = selectReceiver(candidates, advantageActive, state.rng);
 
     // Cash the advantage (if any) into shot quality, with diminishing returns and
     // a hard ceiling, then let the defense (usually) recover. A no-advantage swing
@@ -212,7 +213,7 @@ export function playTransitionChain(state: GameState, input: ChainInput): Posses
     passes.push({ passer: finisher, receiver, seconds: thisPassSeconds });
     assister = finisher; // the thrower of THIS pass; overwritten only if a later pass lands the shot
     finisher = receiver;
-    finisherDefender = selectDefender(defPlayers, receiver, state.rng, 'spot_up');
+    finisherDefender = guard;
     finisherFatigue = state.fatigue.get(receiver.id) ?? 0;
     finisherDefFatigue = state.fatigue.get(finisherDefender.id) ?? 0;
     finisherPlayType = selectReceiverPlayType(receiver, state.rng);
@@ -296,18 +297,6 @@ export function playTransitionChain(state: GameState, input: ChainInput): Posses
 }
 
 // --- Ball-movement chain helpers -------------------------------------------
-
-// The best ball-hawk on the floor, used to attribute steals on a stolen pass and
-// to scale per-pass bad-pass risk. Mirrors the read in turnover.ts.
-function bestStealer(defenders: Player[], fatigue: Map<string, number>): Player {
-  return defenders.reduce((best, d) => {
-    const f = fatigue.get(d.id) ?? 0;
-    const fb = fatigue.get(best.id) ?? 0;
-    const r = getEffectiveRating(d.ratings.steal, f) + getEffectiveRating(d.ratings.defensiveIQ, f);
-    const rb = getEffectiveRating(best.ratings.steal, fb) + getEffectiveRating(best.ratings.defensiveIQ, fb);
-    return r > rb ? d : best;
-  });
-}
 
 // Choose the teammate the ball moves to, weighted toward the open shooter via the
 // spacing model's openManWeight. When a live advantage is being exploited the

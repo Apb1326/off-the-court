@@ -24,7 +24,7 @@ import { simulateGame } from '../src/engine';
 
 const RIM_THRESHOLD = 3.0; // percentage points
 const TS_THRESHOLD = 1.5;  // percentage points
-const GAMES = 60;
+const GAMES = 300; // at 60 the true-shooting gap moves by about a point from one set of seeds to the next
 
 const baseRatings = (o: Partial<PlayerRatings> = {}): PlayerRatings => ({
   outsideShooting: 50, midrangeShooting: 50, interiorScoring: 50, freeThrowShooting: 50,

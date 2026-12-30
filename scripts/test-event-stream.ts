@@ -1,5 +1,5 @@
 /**
- * Event stream contract (S4.2). A possession may hold many events, so this
+ * Event stream contract (S4.2, extended in S4.4). A possession may hold many events, so this
  * checks that the stream is ordered, connected and complete, and that every
  * box-score line can be rebuilt from it by an independent count.
  *
@@ -26,15 +26,17 @@ const RULES = [
   'possession keeps one team and one quarter',
   'clocks never run backward; the shot clock goes up only after an offensive rebound off the rim or a foul',
   'pass events carry only a passer and a different receiver, both on offense',
-  'the receiver of a pass acts next, and whoever keeps the ball acts again',
+  'the receiver of a pass acts next, and whoever keeps the ball acts again, unless a teammate is fouled off the ball',
   'an assist is the last pass into the make, released within the assist window',
   'passes before each shot equal the engine\'s own pass count',
   'every steal has its cause, matching how the play is described',
   'every box-score line can be rebuilt from the stream',
   'observers see each event once, and each possession call once',
   'same seed gives an identical stream',
+  'an offensive foul is a turnover and a foul on the same player, and no other turnover carries a foul',
+  'help and off-ball fields name the right side of the ball and appear only where they mean something',
 ] as const;
-type Rule = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11;
+type Rule = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13;
 
 const violations = new Map<Rule, { count: number; first: string }>();
 function check(rule: Rule, ok: boolean, detail: () => unknown): void {
@@ -122,8 +124,19 @@ function checkStream(events: PlayByPlayEvent[], teamOf: Map<string, string>, sho
     if (prev) check(3, e.quarter > prev.quarter || (e.quarter === prev.quarter && e.gameClock <= prev.gameClock), at);
 
     if (prev && isStep(prev)) {
-      check(5, same && e.primaryPlayerId === (prev.outcome === 'pass' ? prev.receiverPlayerId : prev.primaryPlayerId), at);
+      const holder = prev.outcome === 'pass' ? prev.receiverPlayerId : prev.primaryPlayerId;
+      check(5, same && (e.offBall ? e.primaryPlayerId !== holder : e.primaryPlayerId === holder), at);
     }
+
+    const offense = (id: string) => teamOf.get(id) === e.possessionTeamId;
+    check(12, e.outcome === 'turnover'
+      ? (e.turnoverType === 'offensive_foul') === (e.foulPlayerId !== undefined) && (e.foulPlayerId ?? e.primaryPlayerId) === e.primaryPlayerId
+        && e.freeThrowsAttempted === undefined
+      : e.foulPlayerId === undefined || !offense(e.foulPlayerId), at);
+    check(13, offense(e.primaryPlayerId) && (e.helpPlayerId === undefined || !offense(e.helpPlayerId))
+      && (e.openPlayerId === undefined || (offense(e.openPlayerId) && e.helpPlayerId !== undefined))
+      && (!e.doubleTeam || e.openPlayerId !== undefined) && (!e.offBall || e.outcome === 'foul')
+      && (e.contest !== undefined) === (e.shotZone !== undefined && e.ballLocation !== undefined), at);
 
     if (e.outcome === 'pass') {
       check(4, e.receiverPlayerId !== undefined && e.receiverPlayerId !== e.primaryPlayerId

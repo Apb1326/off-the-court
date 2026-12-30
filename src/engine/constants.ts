@@ -226,24 +226,23 @@ export const PLAY_TYPE_TURNOVER_RATE: Record<PlayType, number> = {
   putback: 0.05,
 };
 
-// Foul rate on shot attempts by zone. Rim attacks draw contact most often;
-// these are tuned alongside bonus/penalty free throws to land on the real
-// FTA target (22.29 per team-game, 2023-24..2025-26 pooled pbp —
-// docs/LEAGUE_TARGETS.md) while keeping the FTA *composition* honest: real
-// fouled-3PA incidence is only ~2% (three-shot fouls are rare), and real rim
-// foul incidence per attempt is ~.20-.22. Rim sits slightly above that real
-// incidence because the engine's foul roll is independent of the make roll
-// (no foul-on-miss conditioning yet — a Stage 3 mechanism), which also
-// inflates and-one frequency; see the informational and-one line in
-// `npm run profile`. Do not raise the three-point rates to chase FTA.
-export const SHOOTING_FOUL_RATE_BY_ZONE: Record<ShotZone, number> = {
-  rim: 0.285,
-  short_midrange: 0.11,
-  long_midrange: 0.06,
-  corner_three: 0.018,
-  above_break_three: 0.018,
-  deep_three: 0.01,
+// Chance of a shooting foul, by zone, once the shot is known to go in or not.
+// Blocked shots draw none. The two-point and three-point averages are [measured]
+// (docs/TOUCH_TARGETS.md, "Defense per team-game"): 7.9% of made twos and 27.7%
+// of unmade ones, 0.7% and 1.4% for threes. How twos split between zones is not
+// in the data, because a fouled miss has no location; that split is [design],
+// with contact likeliest at the rim. Sane ranges 0-0.2 on a make, 0-0.6 on a miss.
+export const SHOOTING_FOUL_RATE_ON_MAKE: Record<ShotZone, number> = {
+  rim: 0.105, short_midrange: 0.055, long_midrange: 0.02, corner_three: 0.007, above_break_three: 0.007, deep_three: 0.007,
 };
+export const SHOOTING_FOUL_RATE_ON_MISS: Record<ShotZone, number> = {
+  rim: 0.51, short_midrange: 0.24, long_midrange: 0.08, corner_three: 0.024, above_break_three: 0.024, deep_three: 0.024,
+};
+// Players who draw more fouls than average raise that chance in proportion. The
+// mean is the pool's drawFoulRate (582 players); the coefficient is [design], 0-0.8.
+export const DRAW_FOUL_MEAN = 0.064;
+export const DRAW_FOUL_COEF = 0.35;
+export const DRAW_FOUL_MAX = 2;
 
 // Steal share of a forced live-ball turnover: base + coefficient on the best
 // on-ball defender's normalized (0-1) steal rating, capped. Shared by the
@@ -260,12 +259,11 @@ export const TURNOVER_STEAL_CAP = 0.78;
 // Tuned against the profile BLK row (~5.0/team-game); sane range ~0.08-0.18.
 export const BLOCK_BASE_RATE = 0.14;
 
-// Per-possession chance of a non-shooting defensive foul (reach-in, off-ball,
-// loose-ball). Only yields free throws once the defense is in the penalty,
-// which is how a big share of real FTA is generated. ~10-11 non-shooting
-// defensive fouls per team-game sits at the high end of the real range and
-// carries the FTA share the (now-realistic) three-point foul rates gave back.
-export const NON_SHOOTING_FOUL_RATE = 0.11;
+// Chance of a non-shooting foul before a fast break develops. [measured] The NBA
+// has 7.05 personal and loose-ball fouls per team-game over about 102
+// possessions, near 0.06 each once second chances are counted. In the half court
+// these fouls happen inside the touch loop (TOUCH_FOUL_*). S4.5 replaces this.
+export const TRANSITION_NON_SHOOTING_FOUL_RATE = 0.06;
 
 // Fatigue
 export const BASE_FATIGUE_PER_POSSESSION = 0.012;
@@ -689,8 +687,9 @@ export const TOUCH_INBOUND_SECONDS = 3.5;
 export const CLOCK_STOPS_ON_MAKES_SECONDS = { early: 60, late: 120 } as const;
 // The rest are [design], set so the first touch runs about 3.7 s after crossing,
 // later ones about 2.1 s, and the half court about 10.6 s ([measured], same
-// source). Sane ranges: within 0.5 s of each end. Every minimum is >= 0.4.
-export const TOUCH_HOLD_SECONDS = [0.8, 2.2] as const;
+// source). S4.4 shortened holds: with fewer early trips to the line, possessions
+// ran long and too many shots came late. The half court now lasts about 9.2 s. Sane ranges: within 0.5 s of each end. Every minimum is >= 0.4.
+export const TOUCH_HOLD_SECONDS = [0.7, 1.9] as const;
 export const TOUCH_DRIVE_SECONDS = [1.0, 2.2] as const;
 export const TOUCH_RELEASE_SECONDS = [0.3, 1.3] as const; // decision to letting a pass go
 export const TOUCH_FLIGHT_SECONDS = 0.6;                  // release to catch
@@ -726,7 +725,7 @@ export const TOUCH_CHOICE_IQ_COEF = 0.5;
 // Starting weight of each option before value, usage and tendency move it.
 // [design] The main levers on passes, drives and shot timing. Only their ratios
 // matter; `pass` is shared across the teammates. Sane range 0.1-15 each.
-export const TOUCH_BASE_WEIGHT = { shoot: 0.65, drive: 2.2, pass: 2.4, hold: 11.0 } as const;
+export const TOUCH_BASE_WEIGHT = { shoot: 0.65, drive: 2.2, pass: 2.2, hold: 11.0 } as const;
 // The player bringing the ball up sets the play before acting. [design] 1-5.
 export const TOUCH_INITIATE_HOLD_MULT = 3.2;
 // Each hold makes another one in the same touch less likely, so nobody dribbles
@@ -748,6 +747,14 @@ export const TOUCH_BACK_OUT_MULT = 0.15;
 // the power on those weights. They were fitted to who guards each shot, which
 // includes switches; a coach's plan is more deliberate. [design] 1-4.
 export const TOUCH_MATCHUP_FOCUS = 2;
+// Size counts beside position. A player this tall (inches) is a big whatever the
+// listing says, and is kept off guards; at 83 it would catch wings such as Kevin
+// Durant. [design] 82-86. A gap in height past the free few inches makes a
+// pairing less likely, per inch, down to the minimum. [design] 0-0.2, 0.1-1.
+export const TOUCH_BIG_HEIGHT = 84;
+export const TOUCH_SIZE_GAP_FREE = 3;
+export const TOUCH_SIZE_GAP_COEF = 0.1;
+export const TOUCH_SIZE_GAP_MIN = 0.3;
 // Someone who has driven into the paint is there to finish. [design] 1-10.
 export const TOUCH_FINISH_MULT = 7;
 // Before the set has reached the player it is for, nobody else looks for a shot
@@ -791,25 +798,124 @@ export const TOUCH_DRIVE_CHANCE_MAX = 0.60;
 export const TOUCH_SWING_SECONDS = 1.5;
 export const TOUCH_SWING_CREATE_PROB = 0.10;
 
-// Make-probability bonus for a shot taken with an advantage, passed to
-// resolveShot as advantageBonus. Replaces ADVANTAGE_* in the half court.
-// [design] A clean look is worth 0.03-0.09.
-export const TOUCH_ADVANTAGE_SHOT_BONUS: Record<Advantage, number> = { none: 0, half: 0.02, beaten: 0.05 };
+// --- Help, rotation and double-teams (S4.4). The data on when help comes is weak
+// (docs/TOUCH_TARGETS.md, limits), so these are [design] unless marked.
 
-// Losing the ball: a stand-in until S4.4 models the plays that cause it. Chance
-// per action for average players, sized so total turnovers stay near 14.5 per
-// team-game. [design] Bases 0.002-0.10. Skill (per 40 points of handling or
-// passing with IQ) and the defender's steal rating scale the base.
-export const TOUCH_LOSS_BASE = { pass: 0.030, drive: 0.045, hold: 0.004 } as const;
-export const TOUCH_LOSS_SKILL_COEF = 0.5;
-export const TOUCH_LOSS_STEAL_COEF = 0.4;
-export const TOUCH_LOSS_MULT_MIN = 0.3;
-export const TOUCH_LOSS_MULT_MAX = 2.0;
-// What a lost dribble was, when nobody stole it: the shares checkTurnover gives
-// these three types (0.30, 0.15, 0.15), rescaled to one. [design] Must sum to 1.
-export const TOUCH_HANDLING_ERRORS: readonly (readonly [TurnoverType, number])[] = [
-  ['out_of_bounds', 0.50], ['travel', 0.25], ['offensive_foul', 0.25],
-];
+// Chance a teammate steps in when a drive gets half a step or beats the
+// defender, at the average helpDefenseAggression of 0.5. A catch in the paint draws
+// help on the same terms, and `none` is for one with the defense set. Sane ranges 0-0.4, 0.1-0.7, 0.4-0.95.
+export const TOUCH_HELP_CHANCE: Record<Advantage, number> = { none: 0.2, half: 0.55, beaten: 0.9 };
+export const TOUCH_HELP_CHANCE_MAX = 0.98;
+// Who steps in: rim protectors and tall, smart defenders first, and not whoever
+// is on a dangerous shooter. Per 40 rating points, per inch over the pool's mean
+// height, and per unit of openManWeight. Sane ranges 0-6, 0-3, 0-0.3, 0-5.
+export const TOUCH_HELPER_RIM_COEF = 4;
+export const TOUCH_HELPER_IQ_COEF = 0.5;
+export const TOUCH_HELPER_SIZE_COEF = 0.15;
+export const TOUCH_HELPER_THREAT_COEF = 1;
+export const TOUCH_HELPER_MIN = 0.08;
+// Exponent on how suited each is, so one rim protector does most of the helping. Sane range 1-4.
+export const TOUCH_HELPER_FOCUS = 2.5;
+export const TOUCH_MEAN_HEIGHT = 78.6; // [measured] pool mean, 582 players
+// The handler looks first for the teammate the helper left. [design] 1-5.
+export const TOUCH_OPEN_MAN_MULT = 2.2;
+// After the ball leaves, the two defenders trade men this often instead of
+// recovering to their own. Sane ranges 0.1-0.6, 0.5-1.
+export const TOUCH_SWAP_CHANCE = 0.35;
+export const TOUCH_SWAP_CHANCE_SWITCHING = 0.85;
+// Doubling starts to be worth it at this usage against the five on the floor,
+// and is fully worth it here. Sane ranges 0.8-1.1, 1.1-1.6.
+export const TOUCH_DOUBLE_USAGE_FROM = 0.95;
+export const TOUCH_DOUBLE_USAGE_FULL = 1.35;
+
+// --- Losing the ball (S4.4). Chances per action for average players, sized to
+// the turnover types in docs/TOUCH_TARGETS.md. [design]
+//
+// Pass: stolen by the receiver's defender or by someone in the lane, or thrown
+// away. `guard` is the receiver's defender's part of the chance; the rest is
+// shared by the other defenders. Sane ranges 0.005-0.05, 0.002-0.03, 0.3-0.9.
+export const TOUCH_PASS_LOSS = { stolen: 0.0185, out: 0.0066, guard: 0.5 } as const;
+// A pass into the paint has further to go through more bodies; so does one out
+// of a double-team. Sane range 1-3 each.
+export const TOUCH_PASS_TO_PAINT_MULT = 1.8;
+export const TOUCH_DOUBLED_LOSS_MULT = 1.8;
+// Drive: stripped by the man on the ball or by whoever steps in, lost out of
+// bounds, a travel, or a charge. The last stands in for illegal screens too,
+// until S4.5 has screens. Sane range 0-0.04 each.
+export const TOUCH_DRIVE_LOSS = { onBall: 0.0175, helper: 0.006, out: 0.006, travel: 0.004, charge: 0.016 } as const;
+// Of the charges, how many the help defender takes. Sane range 0.3-0.9.
+export const TOUCH_CHARGE_BY_HELPER = 0.6;
+// Hold: stripped by the man on the ball, lost out of bounds, or a travel. Sane range 0-0.01 each.
+export const TOUCH_HOLD_LOSS = { onBall: 0.0026, out: 0.0010, travel: 0.0008 } as const;
+// How much hands and a good read raise a defender's chance, and how much skill
+// and a good read lower the handler's, per 40 rating points. Sane ranges 0-2 each.
+export const TOUCH_STEAL_COEF = 1.5;
+export const TOUCH_STEAL_IQ_COEF = 0.3;
+export const TOUCH_STEAL_MULT_MIN = 0.1;
+export const TOUCH_STEAL_MULT_MAX = 3;
+export const TOUCH_CARE_COEF = 0.5;
+export const TOUCH_CARE_MULT_MIN = 0.4;
+export const TOUCH_CARE_MULT_MAX = 1.8;
+
+// --- Fouls away from a shot (S4.4), per action. [design] split, sized so that
+// with transition they total the [measured] 7.05 per team-game. That includes
+// loose-ball fouls (1.24), which belong to rebounds and move there in S4.5.
+// Sane range 0-0.05 each.
+export const TOUCH_FOUL_CHANCE = { hold: 0.0068, drive: 0.024, pass: 0.0088 } as const;
+// A smart defender fouls less, per 40 points of defensiveIQ. Sane range 0-1.
+export const TOUCH_FOUL_IQ_COEF = 0.4;
+
+// --- How open a shot is (S4.4). The four levels stand for the NBA's distance to
+// the closest defender: open 6+ feet, lightly contested 4-6, contested 2-4,
+// heavily contested 0-2. The mapping was fixed before tuning.
+//
+// Each cut is where the chance of being at least that open is even, on a scale
+// that everything below moves. Twos and threes start apart, because 49.3% of
+// threes are open and 7.2% of twos ([measured]). The cuts began as the NBA shares
+// in log-odds; the first two for threes were then lowered about 0.4 to offset
+// the terms below. [design] within 1 of the log-odds.
+export const TOUCH_OPEN_CUTS: Record<'two' | 'three', readonly [number, number, number]> = {
+  two: [2.56, 0.91, -1.45], three: [-0.40, -2.30, -4.70],
+};
+// The rest is [design], on the same scale. How the shot came: off the catch or
+// off the dribble (nobody dribbles into much room). Sane range -1 to 1.
+export const TOUCH_OPEN_CATCH = 0.35;
+export const TOUCH_OPEN_DRIBBLE = -0.45;
+// Where the defender is. Sane range -2 to 2.
+export const TOUCH_OPEN_ADVANTAGE: Record<Advantage, number> = { none: -0.25, half: 0.45, beaten: 1.3 };
+export const TOUCH_OPEN_HELPER = -0.1; // a helper who stepped in front
+export const TOUCH_OPEN_DOUBLED = -1.2;
+// A set defense closes the gaps as the clock runs down: under 7 seconds, under 4.
+// The last is large because the rush penalty alone left late shots far too good. Sane range -4 to 0.
+export const TOUCH_OPEN_LATE = [0, -0.9, -3.4] as const;
+export const TOUCH_LATE_SECONDS = 7;
+// A better, more athletic defender gets there sooner, per 40 rating points; team
+// pressure counts on the same footing as before. Sane range 0-1.5.
+export const TOUCH_OPEN_SKILL_COEF = 0.6;
+// Keeps league shooting where BASE_FG_PCT_BY_ZONE was tuned: the average contest
+// effect under the old rules, advantage bonus included, less that under the new
+// ones. [measured] over 900 engine games. Afterwards unblocked shots went in at
+// 52.7% on twos and 38.4% on threes, against 53.8% and 38.6% before S4.4. Sane
+// range within 0.06 of zero.
+export const TOUCH_CONTEST_SHIFT: Record<'two' | 'three', number> = { two: 0.048, three: -0.032 };
+
+// --- Blocks (S4.4). Chance for an average shot blocker on a contested shot,
+// times how close they got, times a response to the block rating (per 40 points)
+// and the height gap (per inch). [design] The response is far steeper than the
+// old one: centers block 3.2 times as many shots as point guards on ratings only
+// 1.5 times as high. Sane ranges 0-0.2, 0-3, 1-6, 0-0.15.
+export const TOUCH_BLOCK_BASE: Record<ShotZone, number> = {
+  rim: 0.076, short_midrange: 0.042, long_midrange: 0.05, corner_three: 0.02, above_break_three: 0.02, deep_three: 0.02,
+};
+export const TOUCH_BLOCK_BY_CONTEST = { open: 0, lightly_contested: 0.5, contested: 1, heavily_contested: 1.3 } as const;
+export const TOUCH_BLOCK_COEF = 4;
+// Above average the response bends upward, so the few elite rim protectors stand apart. Sane range 0-30.
+export const TOUCH_BLOCK_ELITE_COEF = 22;
+export const TOUCH_BLOCK_SIZE_COEF = 0.08;
+export const TOUCH_BLOCK_MIN = 0.05;
+export const TOUCH_BLOCK_MAX = 0.6; // ceiling on the chance itself. Sane range 0.2-0.7
+// Contact also needs someone close. [design] Averages near 1 over all twos. Sane range 0-2.5.
+export const TOUCH_FOUL_BY_CONTEST = { open: 0.15, lightly_contested: 0.65, contested: 1.05, heavily_contested: 1.5 } as const;
 
 // SUPERSEDED: coarse hand-set league averages, kept only for reference. The
 // calibration oracle is now the derived TARGETS table in

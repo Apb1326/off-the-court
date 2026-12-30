@@ -1,11 +1,15 @@
 import { Player } from '@/models/player';
-import { ShotZone, PlayType } from '@/models/game';
+import { ContestLevel, ShotZone, PlayType } from '@/models/game';
 import { SeededRNG } from '@/lib/rng';
 import { getEffectiveRating } from './fatigue';
 import {
   BASE_FG_PCT_BY_ZONE,
   PLAY_TYPE_EFFICIENCY_MOD,
-  SHOOTING_FOUL_RATE_BY_ZONE,
+  SHOOTING_FOUL_RATE_ON_MAKE,
+  SHOOTING_FOUL_RATE_ON_MISS,
+  DRAW_FOUL_MEAN,
+  DRAW_FOUL_COEF,
+  DRAW_FOUL_MAX,
   POINTS_BY_ZONE,
   FT_LEAGUE_AVG_PCT,
   FT_PCT_SLOPE,
@@ -13,9 +17,18 @@ import {
   FT_SIM_PCT_MAX,
   BLOCK_BASE_RATE,
   S3B2_INTERIOR_WEIGHT_BY_ZONE,
+  TOUCH_BLOCK_BASE,
+  TOUCH_BLOCK_BY_CONTEST,
+  TOUCH_BLOCK_COEF,
+  TOUCH_BLOCK_ELITE_COEF,
+  TOUCH_BLOCK_MAX,
+  TOUCH_BLOCK_MIN,
+  TOUCH_BLOCK_SIZE_COEF,
+  TOUCH_CONTEST_SHIFT,
+  TOUCH_FOUL_BY_CONTEST,
 } from './constants';
 
-export type ContestLevel = 'open' | 'lightly_contested' | 'contested' | 'heavily_contested';
+export type { ContestLevel } from '@/models/game';
 
 const CONTEST_MODIFIER: Record<ContestLevel, number> = {
   open: 0.06,
@@ -74,7 +87,7 @@ export function getDefenderModifier(
   return -ratingToModifier(getEffectiveRating(rawBlend, defenderFatigue));
 }
 
-const CONTEST_LEVELS: ContestLevel[] = ['open', 'lightly_contested', 'contested', 'heavily_contested'];
+export const CONTEST_LEVELS: readonly ContestLevel[] = ['open', 'lightly_contested', 'contested', 'heavily_contested'];
 
 /** Cumulative percent cutoffs for the first three contest levels; the rest is heavily contested. */
 function contestCutoffs(defender: Player, defenderFatigue: number, pressureBonus: number): readonly [number, number, number] {
@@ -139,7 +152,17 @@ export interface ShotContext {
    * lead so it is league-aggregate neutral.
    */
   effortMod?: number;
+  /**
+   * Half-court touches only: the odds of each contest level, open first, worked
+   * out from the play (touch/openness.ts). Blocks and fouls then follow from how
+   * close the defender got. Unset in transition, where the level is rolled from
+   * the defender's ratings alone until S4.5.
+   */
+  contestOdds?: Record<ShotFamily, readonly number[]>;
 }
+
+export type ShotFamily = 'two' | 'three';
+export const familyOf = (zone: ShotZone): ShotFamily => (POINTS_BY_ZONE[zone] === 3 ? 'three' : 'two');
 
 /** Make probability at a given contest level: every shot term, additive, then clamped. */
 function makeProbability(
@@ -158,7 +181,8 @@ function makeProbability(
   const defenderMod = getDefenderModifier(defender, defenderFatigue, zone);
   const fatigueMod = -0.08 * shooterFatigue;
   const playTypeMod = PLAY_TYPE_EFFICIENCY_MOD[playType];
-  const contestMod = CONTEST_MODIFIER[contestLevel];
+  // The touch loop has its own mix of levels; the shift keeps league shooting where the bases were tuned.
+  const contestMod = CONTEST_MODIFIER[contestLevel] + (ctx.contestOdds ? TOUCH_CONTEST_SHIFT[familyOf(zone)] : 0);
   // Per-game "hot/cold" form: shifts a player's accuracy for the whole game.
   // Threes swing more than twos (streaky shooting), interior is steadiest.
   const formScale = zone === 'rim' ? 0.5 : POINTS_BY_ZONE[zone] === 3 ? 1.3 : 1.0;
@@ -187,15 +211,33 @@ function makeProbability(
   ));
 }
 
-function blockProbability(defender: Player, defenderFatigue: number, zone: ShotZone): number {
+function blockProbability(
+  shooter: Player, defender: Player, defenderFatigue: number, zone: ShotZone, level: ContestLevel, ctx: ShotContext,
+): number {
   const blockRating = getEffectiveRating(defender.ratings.block, defenderFatigue);
-  return (blockRating / 80) * BLOCK_BASE_RATE * (zone === 'rim' ? 2.0 : zone === 'short_midrange' ? 0.5 : 0.1);
+  if (!ctx.contestOdds) return (blockRating / 80) * BLOCK_BASE_RATE * (zone === 'rim' ? 2.0 : zone === 'short_midrange' ? 0.5 : 0.1);
+  const skill = (blockRating - 40) / 40;
+  const reach = 1 + TOUCH_BLOCK_COEF * skill + TOUCH_BLOCK_ELITE_COEF * Math.max(0, skill) ** 2
+    + TOUCH_BLOCK_SIZE_COEF * (defender.height - shooter.height);
+  return Math.min(TOUCH_BLOCK_MAX, TOUCH_BLOCK_BASE[zone] * TOUCH_BLOCK_BY_CONTEST[level] * Math.max(TOUCH_BLOCK_MIN, reach));
 }
 
-function shootingFoulProbability(shooter: Player, zone: ShotZone, foulMult: number): number {
-  const baseFoulRate = SHOOTING_FOUL_RATE_BY_ZONE[zone];
-  const drawFoulMod = (shooter.tendencies.drawFoulRate - 0.10) * 0.5;
-  return Math.max(0.01, (baseFoulRate + drawFoulMod) * foulMult);
+/** Contact is far likelier to spoil a shot than to come with a make. */
+function shootingFoulProbability(shooter: Player, zone: ShotZone, made: boolean, level: ContestLevel, ctx: ShotContext): number {
+  const base = (made ? SHOOTING_FOUL_RATE_ON_MAKE : SHOOTING_FOUL_RATE_ON_MISS)[zone];
+  const draws = 1 + DRAW_FOUL_COEF * (shooter.tendencies.drawFoulRate / DRAW_FOUL_MEAN - 1);
+  const contact = ctx.contestOdds ? TOUCH_FOUL_BY_CONTEST[level] : 1;
+  return Math.min(0.9, base * Math.min(DRAW_FOUL_MAX, draws) * contact * (ctx.foulMult ?? 1));
+}
+
+/** Pick a contest level from odds that sum to one, open first. */
+function pickLevel(odds: readonly number[], roll: number): ContestLevel {
+  let left = roll;
+  for (let i = 0; i < odds.length - 1; i++) {
+    left -= odds[i];
+    if (left < 0) return CONTEST_LEVELS[i];
+  }
+  return CONTEST_LEVELS[odds.length - 1];
 }
 
 export function resolveShot(
@@ -209,18 +251,20 @@ export function resolveShot(
   shooterForm: number = 0,
   ctx: ShotContext = {},
 ): ShotResult {
-  const contestLevel = determineContestLevel(defender, defenderFatigue, rng, ctx.pressureBonus ?? 0);
+  const contestLevel = ctx.contestOdds
+    ? pickLevel(ctx.contestOdds[familyOf(zone)], rng.next())
+    : determineContestLevel(defender, defenderFatigue, rng, ctx.pressureBonus ?? 0);
   const finalProbability = makeProbability(
     shooter, shooterFatigue, defender, defenderFatigue, zone, playType, contestLevel, shooterForm, ctx);
 
   // Block check (before shot)
-  if (rng.nextBool(blockProbability(defender, defenderFatigue, zone))) {
+  if (rng.nextBool(blockProbability(shooter, defender, defenderFatigue, zone, contestLevel, ctx))) {
     return { made: false, points: 0, zone, fouled: false, blocked: true, contestLevel };
   }
 
   const made = rng.nextBool(finalProbability);
   const points = made ? POINTS_BY_ZONE[zone] : 0;
-  const fouled = rng.nextBool(shootingFoulProbability(shooter, zone, ctx.foulMult ?? 1));
+  const fouled = rng.nextBool(shootingFoulProbability(shooter, zone, made, contestLevel, ctx));
 
   return { made, points, zone, fouled, blocked: false, contestLevel };
 }
@@ -241,23 +285,29 @@ export function expectedShotPoints(
   ctx: ShotContext,
   secondChance: number,
 ): number {
-  const [open, light, contested] = contestCutoffs(defender, defenderFatigue, ctx.pressureBonus ?? 0);
-  const odds = [open, light - open, contested - light, 100 - contested];
-  let make = 0;
-  for (let i = 0; i < odds.length; i++) {
-    if (odds[i] === 0) continue;
-    make += (odds[i] / 100) * makeProbability(
-      shooter, shooterFatigue, defender, defenderFatigue, zone, playType, CONTEST_LEVELS[i], shooterForm, ctx);
-  }
-  const block = blockProbability(defender, defenderFatigue, zone);
-  const foul = shootingFoulProbability(shooter, zone, ctx.foulMult ?? 1);
   const ft = freeThrowProbability(shooter, shooterFatigue);
   const worth = POINTS_BY_ZONE[zone];
-  const unblocked = make * (worth + foul * ft) + (1 - make) * (foul * worth * ft + (1 - foul) * secondChance);
-  return (1 - block) * unblocked + block * secondChance;
+  let odds = ctx.contestOdds?.[familyOf(zone)];
+  if (!odds) {
+    const [open, light, contested] = contestCutoffs(defender, defenderFatigue, ctx.pressureBonus ?? 0).map((c) => c / 100);
+    odds = [open, light - open, contested - light, 1 - contested];
+  }
+  let value = 0;
+  for (let i = 0; i < odds.length; i++) {
+    if (odds[i] === 0) continue;
+    const level = CONTEST_LEVELS[i];
+    const make = makeProbability(shooter, shooterFatigue, defender, defenderFatigue, zone, playType, level, shooterForm, ctx);
+    const block = blockProbability(shooter, defender, defenderFatigue, zone, level, ctx);
+    const foulOnMake = shootingFoulProbability(shooter, zone, true, level, ctx);
+    const foulOnMiss = shootingFoulProbability(shooter, zone, false, level, ctx);
+    const unblocked = make * (worth + foulOnMake * ft)
+      + (1 - make) * (foulOnMiss * worth * ft + (1 - foulOnMiss) * secondChance);
+    value += odds[i] * ((1 - block) * unblocked + block * secondChance);
+  }
+  return value;
 }
 
-function freeThrowProbability(shooter: Player, shooterFatigue: number): number {
+export function freeThrowProbability(shooter: Player, shooterFatigue: number): number {
   const ftRating = getEffectiveRating(shooter.ratings.freeThrowShooting, shooterFatigue);
   return Math.max(FT_SIM_PCT_MIN, Math.min(
     FT_SIM_PCT_MAX,

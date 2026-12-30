@@ -407,6 +407,8 @@ Its disposition is one of three, recorded here for review and never chosen silen
 
 *Disposition.* Defer. Closing the and-one gap is not reachable as an isolated mechanic under the current calibration contract; it needs FGA headroom that would have to come from a separate, deliberately-scoped shot-volume decision. Reopening requires a new written decision citing that headroom — the and-one gap alone is not authorization. The row stays INFORMATIONAL; no target, tolerance, tier, or constant changed.
 
+**Resolved by S4.4 (`touch-engine` branch).** Contact is now decided from how close the defender is, with separate rates for makes and misses, so the and-one rate, free throws and attempts were tuned together. All three are in the S4.4 gate band on four seeds; attempts fell by about one per team-game, as this gate predicted. `scripts/derive-s3c1-shooting-fouls.ts` measured the old single roll and was deleted; its report stays as a frozen record.
+
 #### S3 checkpoint A — mandatory go/no-go review
 
 Once S3.c1 is **resolved either way** — an accepted implementation, or a formally recorded defer/retire disposition backed by its feasibility evidence — run a read-only checkpoint using `docs/prompts/S3_CHECKPOINT_A_REVIEW_PROMPT.md`. Replacing the S3.c1 prompt does not by itself resolve the unit or trigger this checkpoint.
