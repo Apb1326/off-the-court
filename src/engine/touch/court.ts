@@ -141,7 +141,7 @@ export const betterAdvantage = (a: Advantage, b: Advantage): Advantage => (ADVAN
 /** What is left of the head start on a break. It fades with the clock alone, so handlers can count on it. */
 export function runAdvantage(run: Run, gameClock: number): Advantage {
   let left = run.lead;
-  for (let t = run.from - gameClock; t >= TOUCH_BREAK_FADE_SECONDS && left !== 'none'; t -= TOUCH_BREAK_FADE_SECONDS) left = lowerAdvantage(left);
+  for (let t = Math.round((run.from - gameClock) * 10) / 10; t >= TOUCH_BREAK_FADE_SECONDS && left !== 'none'; t -= TOUCH_BREAK_FADE_SECONDS) left = lowerAdvantage(left);
   return left;
 }
 

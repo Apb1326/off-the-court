@@ -111,7 +111,7 @@ export function playTouches(state: GameState, input: TouchInput): PossessionResu
           news = `${nameOf(court.defenderOf(ball.handler))} and ${nameOf(court.defenderOf(other))} trade men getting back. `;
         }
       }
-      if (ball.location !== 'backcourt' && ball.run.from - clock.gameClock >= TOUCH_BREAK_SECONDS) {
+      if (ball.location !== 'backcourt' && tenths(ball.run.from - clock.gameClock) >= TOUCH_BREAK_SECONDS) {
         ball.run = undefined;
         news += 'The defense is back. ';
       }
@@ -141,7 +141,7 @@ export function playTouches(state: GameState, input: TouchInput): PossessionResu
 
     if (pick.action === 'shoot' || pick.action === 'putback') {
       // A hurried shot still beats the clock, down to the shortest possible release.
-      if (left < TOUCH_MIN_SHOT_SECONDS) return runOut(state, input, ball, clock);
+      if (left < TOUCH_MIN_SHOT_SECONDS) return tellFirst(news, state, () => runOut(state, input, ball, clock));
       const isPutback = pick.action === 'putback';
       const spent = Math.min(seconds(isPutback ? TOUCH_PUTBACK_SECONDS : TOUCH_SHOOT_SECONDS, rolls.time), tenths(left - 0.1));
       const startedAt = ball.held;
@@ -153,7 +153,7 @@ export function playTouches(state: GameState, input: TouchInput): PossessionResu
     if (pick.action === 'hold') {
       const pushes = ball.location === 'backcourt' ? ball.run : undefined;
       const spent = pushes ? seconds(TOUCH_PUSH_SECONDS[pushes.far ? 'far' : 'near'], rolls.time) : seconds(TOUCH_HOLD_SECONDS, rolls.time, pace);
-      if (spent >= left) return runOut(state, input, ball, clock);
+      if (spent >= left) return tellFirst(news, state, () => runOut(state, input, ball, clock));
       clock = advanceClock(clock, spent);
       ball.held = tenths(ball.held + spent);
       ball.dribbles = Math.max(ball.dribbles, dribblesFor(ball.source, ball.held));
@@ -186,7 +186,7 @@ export function playTouches(state: GameState, input: TouchInput): PossessionResu
 
     if (pick.action === 'drive') {
       const spent = seconds(TOUCH_DRIVE_SECONDS, rolls.time);
-      if (spent >= left) return runOut(state, input, ball, clock);
+      if (spent >= left) return tellFirst(news, state, () => runOut(state, input, ball, clock));
       const loss = dribbleLoss(court, ball, 'drive');
       const defender = court.defenderOf(ball.handler);
       clock = advanceClock(clock, spent);
@@ -229,7 +229,7 @@ export function playTouches(state: GameState, input: TouchInput): PossessionResu
     const { run } = ball;
     const release = seconds(TOUCH_RELEASE_SECONDS, rolls.time);
     const spent = tenths(release + TOUCH_FLIGHT_SECONDS);
-    if (spent >= left) return runOut(state, input, ball, clock);
+    if (spent >= left) return tellFirst(news, state, () => runOut(state, input, ball, clock));
     const guard = court.defenderOf(receiver);
     const loss = passLoss(court, ball, receiver, toPaint);
     ball.held = tenths(ball.held + release);

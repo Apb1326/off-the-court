@@ -4,8 +4,8 @@
  * docs/TOUCH_TARGETS.md, and the counts use the same keys as the derivation, so
  * the same formulas read both.
  *
- * A possession began as a break when its first step event, or its only event,
- * is labelled transition. A play ends at a shot, a turnover or a trip to the
+ * A possession began as a break when its first event is labelled transition: a
+ * step, or the event that ended it before there was one. A play ends at a shot, a turnover or a trip to the
  * line, so an offensive rebound starts a new one.
  */
 import type { PlayByPlayEvent, PlayType } from '../src/models/game';
@@ -17,7 +17,7 @@ export const isStep = (e: PlayByPlayEvent) => e.outcome === 'pass' || e.outcome 
 export const endsPlay = (e: PlayByPlayEvent) => e.shotZone !== undefined || e.outcome === 'turnover'
   || (e.outcome === 'foul' && e.freeThrowsAttempted !== undefined);
 export function beganAsBreak(possession: readonly PlayByPlayEvent[]): boolean {
-  return (possession.find(isStep) ?? possession[0]).type === 'transition';
+  return possession[0].type === 'transition';
 }
 /** The league times plays in whole seconds until the last minute. */
 const shown = (clock: number) => (clock > 60 ? Math.ceil(clock) : clock);
@@ -53,7 +53,11 @@ export class PlayTally {
       } else if (e.reboundType) {
         won = this.addRebound(e, positionOf);
       }
-      if (e.looseBall) this.add('looseBall');
+      if (e.looseBall) {
+        // Told on the same possession when the defense did it, and as the first event of the next when the offense did.
+        this.add('looseBall');
+        this.add(e.stepNumber > 1 ? 'looseFoul.def' : 'looseFoul.off');
+      }
       if (e.looseBall && e.freeThrowsAttempted) this.add('looseBallPenalty');
       if (e.freeThrowsAttempted && e.freeThrowsMade! < e.freeThrowsAttempted) this.add('trips.missedAny');
       // The next team's possession starts with the thief or the rebounder.

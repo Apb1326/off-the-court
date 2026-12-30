@@ -269,8 +269,9 @@ async function main() {
     for (const e of sim.playByPlay) {
       // Terminal play-type distribution over possession-ending outcomes
       // (approximates Synergy's possession universe; non-shooting fouls and
-      // end-of-period events excluded).
-      if (e.outcome === 'made_shot' || e.outcome === 'missed_shot' || e.outcome === 'and_one' || e.outcome === 'turnover') {
+      // end-of-period events excluded). Miscellaneous plays are left out, as
+      // Synergy leaves them out.
+      if (!e.miscPlay && ['made_shot', 'missed_shot', 'and_one', 'turnover'].includes(e.outcome)) {
         playTypeCounts.set(e.type, (playTypeCounts.get(e.type) ?? 0) + 1);
       }
       if (!e.shotZone) continue;

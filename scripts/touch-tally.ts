@@ -1,20 +1,23 @@
 /**
- * Counts half-court touches from the event stream, for
- * scripts/measure-touch-baseline.ts. Definitions follow docs/TOUCH_TARGETS.md.
+ * Counts touches from the event stream, for scripts/measure-touch-baseline.ts.
+ * Definitions follow docs/TOUCH_TARGETS.md.
  *
- * A half-court possession is a non-transition possession that makes at least
- * one decision after the ball crosses half court. Transition possessions have
- * no touches yet (S4.5), and possessions that end on an up-front foul never
- * start one, so both are counted apart.
+ * A half-court possession did not begin as a break and makes at least one
+ * decision after the ball crosses half court. Touches, passes and shots are
+ * counted on breaks too; the possession shapes and drives are half court only,
+ * because the reference leaves breaks out of both.
  */
 import type { GameDiagObserver } from '../src/engine';
 import { POINTS_BY_ZONE } from '../src/engine/constants';
 import type { ContestLevel, PlayByPlayEvent } from '../src/models/game';
+import { beganAsBreak } from './play-tally';
 
 type Decision = Parameters<NonNullable<GameDiagObserver['onDecision']>>[0];
 
 const SHOTS = ['made_shot', 'and_one', 'missed_shot'];
 const isFga = (e: PlayByPlayEvent) => SHOTS.includes(e.outcome);
+/** How a pass thrown before half court is told. */
+const FROM_BACKCOURT = / (throws ahead|hands it off) to /;
 const isShot = (e: PlayByPlayEvent) => e.shotZone !== undefined; // includes a fouled miss
 /** A shot from outside 10 feet, as far as the engine can tell. */
 const isJumper = (e: PlayByPlayEvent) => isFga(e)
@@ -33,10 +36,12 @@ export const BAND_OF: Record<ContestLevel, string> = {
   open: '6+ft', lightly_contested: '4-6ft', contested: '2-4ft', heavily_contested: '0-2ft',
 };
 
-/** Counts whose definition covers the whole game but which exist only for half-court touches so far. */
-export const HALF_COURT_ONLY = /^volume\.(catchShootFga|pullUpFga|potentialAst|secondaryAst)$|^(share|efg)\.(touchTime|dribbles|defenderDistance|cross)\.|^open\./;
-/** Counts that are complete: drives are a half-court measure, and every shot has a shot clock. */
-export const WHOLE_ENGINE = /^volume\.(drives|driveFga|drivePasses|driveTov|driveFouls)$|^drive\.|^(share|efg)\.shotClock\.|^clock\.late$|^defense\.(foul|tov|blkThree)|^foulRate\./;
+/** Measures the engine can count. The rest have no counterpart in the event stream, such as passes in the backcourt. */
+export const EMITTED = new RegExp([
+  '^volume\\.(frontCourtTouches|catchShootFga|pullUpFga|potentialAst|secondaryAst|drives|driveFga|drivePasses|driveTov|driveFouls)$', '^drive\\.',
+  '^(share|efg)\\.(shotClock|touchTime|dribbles|defenderDistance|cross)\\.', '^open\\.', '^clock\\.late$', '^defense\\.(foul|tov|blkThree)', '^foulRate\\.',
+  '^(top|pos|team|usage|steals)\\.', '^andOneRate$', '^(rebound|after)\\.', '^play\\.(share|points|turnovers)\\.Transition$', '^offFoul\\.',
+].join('|'));
 
 export class TouchTally {
   readonly counts: Record<string, number> = {};
@@ -67,17 +72,21 @@ export class TouchTally {
       if (group) group.push(e);
       else byNumber.set(e.possessionNumber, [e]);
     }
-    for (const possession of byNumber.values()) this.addPossession(possession);
+    const breaks = new Set<number>(); // possessions that began as one
+    for (const [n, possession] of byNumber) {
+      if (beganAsBreak(possession)) breaks.add(n);
+      this.addPossession(possession, breaks.has(n));
+    }
     for (const e of events) {
       // The clock shares cover every shot; with the shot clock off there is none to read.
       if (isFga(e) && e.shotClock < e.gameClock) this.addShot(`shotClock.${bucketOf(e.shotClock, CLOCKS)}`, e);
-      this.addDefense(e);
+      this.addDefense(e, breaks.has(e.possessionNumber) ? 'transition' : 'half');
     }
 
     // What the handler believed, beside what the possession scored after that.
     const scored = new Map([...byNumber].map(([n, group]) => [n, group.reduce((s, e) => s + (e.points ?? 0), 0)]));
     for (const d of this.decisions) {
-      if (d.action === 'shoot') continue;
+      if (d.action === 'shoot' || breaks.has(d.possessionNumber)) continue;
       const key = bucketOf(d.shotClock, CONTINUE_BUCKETS);
       const b = this.beliefs.get(key) ?? { n: 0, assumed: 0, scored: 0 };
       b.n++;
@@ -95,9 +104,8 @@ export class TouchTally {
     if (POINTS_BY_ZONE[e.shotZone!] === 3) this.add(`${key}.fg3m`);
   }
 
-  /** Fouls, turnovers, steals and blocks, for the whole game and split into half court and the old transition chain. */
-  private addDefense(e: PlayByPlayEvent): void {
-    const where = e.ballLocation === undefined ? 'transition' : 'half';
+  /** Fouls, turnovers, steals, blocks and openness, for the whole game and split by how the possession began. */
+  private addDefense(e: PlayByPlayEvent, where: 'half' | 'transition'): void {
     const both = (key: string, by = 1) => {
       this.add(key, by);
       this.add(`${where}.${key}`, by);
@@ -119,7 +127,7 @@ export class TouchTally {
       if (e.contest && isFga(e)) {
         this.addShot(`defenderDistance.${BAND_OF[e.contest]}`, e);
         this.addShot(`cross.${BAND_OF[e.contest]}.${bucketOf(e.dribbles!, DRIBBLES)}`, e);
-        this.add(`${worth === 3 ? 'threes' : 'twos'}.${BAND_OF[e.contest]}`);
+        both(`${worth === 3 ? 'threes' : 'twos'}.${BAND_OF[e.contest]}`);
       }
     } else if (e.outcome === 'foul') {
       if (e.description.startsWith('Intentional')) {
@@ -127,6 +135,7 @@ export class TouchTally {
         both('fta.intentional', e.freeThrowsAttempted);
       } else {
         both('foulNonShooting');
+        if (e.looseBall) both('foulLooseBall');
         if (e.freeThrowsAttempted) {
           both('foulPenalty');
           both('fta.penalty', e.freeThrowsAttempted);
@@ -156,18 +165,19 @@ export class TouchTally {
     this.add('crossingClock', first.shotClock);
   }
 
-  private addPossession(events: PlayByPlayEvent[]): void {
+  private addPossession(events: PlayByPlayEvent[], isBreak: boolean): void {
     this.add('possessions');
-    if (events.some((e) => e.type === 'transition')) {
-      this.add('transition');
-      return;
-    }
-    if (!events.some((e) => e.ballLocation !== undefined && e.ballLocation !== 'backcourt')) {
+    if (isBreak) this.add('transition');
+    else if (!events.some((e) => e.ballLocation !== undefined && e.ballLocation !== 'backcourt')) {
       this.add(events.some((e) => e.outcome === 'foul') ? 'upFrontFoul' : 'neverCrossed');
       return;
+    } else {
+      this.add('halfCourt');
+      this.add('halfCourtPoints', events.reduce((s, e) => s + (e.points ?? 0), 0));
     }
-    this.add('halfCourt');
-    this.add('halfCourtPoints', events.reduce((s, e) => s + (e.points ?? 0), 0));
+    /** What the reference counts outside breaks only. */
+    const half = (key: string, by = 1) => { if (!isBreak) this.add(key, by); };
+    const frontCourtTouch = () => { this.add('frontCourtTouches'); half('halfCourtTouches'); };
 
     let touch = 0;        // number of the touch in progress
     let open = false;
@@ -178,7 +188,7 @@ export class TouchTally {
     let caught: PlayByPlayEvent | undefined; // the pass this touch began with
     let before: PlayByPlayEvent | undefined; // the pass before that one
 
-    this.addWindow(events);
+    if (!isBreak) this.addWindow(events);
     for (const e of events) {
       if (e.ballLocation === undefined) { // an up-front foul: the next touch is a restart
         open = false;
@@ -191,7 +201,8 @@ export class TouchTally {
         touch++;
         bringUp = 0;
         if (e.ballLocation === 'backcourt') bringUp = e.secondsHeld ?? 0;
-        else this.add('halfCourtTouches'); // it began in the front court
+        // A pass is written where it was caught, so its words say where it came from.
+        else if (!FROM_BACKCOURT.test(e.description)) frontCourtTouch(); // it began in the front court
       }
       if (e.outcome === 'hold') {
         drove = false;
@@ -199,29 +210,31 @@ export class TouchTally {
       }
       if (e.outcome === 'drive') {
         drove = e.ballLocation === 'paint';
-        if (drove) this.add('drives');
-        else this.add('stoppedDrives');
+        if (drove) half('drives');
+        else half('stoppedDrives');
         continue;
       }
 
       // Anything else ends the touch.
       const ending = e.outcome === 'pass' ? 'pass' : isShot(e) ? 'shot' : e.outcome === 'turnover' ? 'turnover' : 'none';
       const slot = Math.min(touch, MAX_TOUCH);
-      const ends = this.touchEnds.get(slot) ?? new Map<string, number>();
-      ends.set(ending, (ends.get(ending) ?? 0) + 1);
-      this.touchEnds.set(slot, ends);
-      if (e.secondsHeld !== undefined) {
+      if (!isBreak) {
+        const ends = this.touchEnds.get(slot) ?? new Map<string, number>();
+        ends.set(ending, (ends.get(ending) ?? 0) + 1);
+        this.touchEnds.set(slot, ends);
+      }
+      if (!isBreak && e.secondsHeld !== undefined) {
         const t = this.touchSeconds.get(slot) ?? { n: 0, total: 0 };
         t.n++;
         t.total += e.secondsHeld - bringUp;
         this.touchSeconds.set(slot, t);
       }
-      if (e.duringDrive) this.add('drives');
-      if (e.duringDrive || (drove && e.outcome === 'turnover')) this.add('driveTov');
-      if (drove && isFga(e)) this.add('driveFga');
-      if (drove && e.outcome === 'pass') this.add('drivePasses');
-      if (drove && e.foulPlayerId) this.add('driveFouls');
-      if (e.outcome === 'turnover') {
+      if (e.duringDrive) half('drives');
+      if (e.duringDrive || (drove && e.outcome === 'turnover')) half('driveTov');
+      if (drove && isFga(e)) half('driveFga');
+      if (drove && e.outcome === 'pass') half('drivePasses');
+      if (drove && e.foulPlayerId) half('driveFouls');
+      if (e.outcome === 'turnover' && !isBreak) {
         this.add(e.turnoverType === 'shot_clock_violation' ? 'lost.violation'
           : e.duringDrive ? 'lost.drive' : e.stealCause === 'bad_pass' || e.turnoverType === 'bad_pass' ? 'lost.pass' : 'lost.hold');
       }
@@ -236,13 +249,13 @@ export class TouchTally {
       }
 
       if (e.outcome === 'pass') {
-        this.add('halfCourtPasses');
+        half('halfCourtPasses');
         if (!rebounded) passesBeforeRebound++;
         before = caught;
         caught = e;
         touch++;
         bringUp = 0;
-        this.add('halfCourtTouches');
+        if (e.ballLocation !== 'backcourt') frontCourtTouch();
       } else {
         open = false;
         caught = before = undefined;
@@ -250,6 +263,7 @@ export class TouchTally {
       }
       drove = false;
     }
+    if (isBreak) return;
     const slot = Math.min(passesBeforeRebound, MAX_PASSES);
     this.passesPerPossession.set(slot, (this.passesPerPossession.get(slot) ?? 0) + 1);
     this.add('passesBeforeRebound', passesBeforeRebound);
