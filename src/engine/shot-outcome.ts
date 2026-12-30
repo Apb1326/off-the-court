@@ -38,11 +38,13 @@ export function finishShot(
   isHome: boolean,
 ): PossessionResult {
   const { finisher, finisherFatigue, finisherDefender, shotZone, shotResult, shotClockState, eventPlayType, assister, boards, spots, touch } = shot;
+  const putback = eventPlayType === 'putback';
+  const shooter = `${finisher.firstName} ${finisher.lastName}`;
   // Record FGA
   const newState: GameState = { ...state, clock: shotClockState };
 
   if (shotResult.blocked) {
-    const desc = `${finisher.firstName} ${finisher.lastName}'s shot blocked by ${finisherDefender.firstName} ${finisherDefender.lastName}${touch?.helpPlayerId === finisherDefender.id ? ', coming over to help' : ''}`;
+    const desc = `${shooter}'s ${putback ? 'putback' : 'shot'} blocked by ${finisherDefender.firstName} ${finisherDefender.lastName}${touch?.helpPlayerId === finisherDefender.id ? ', coming over to help' : ''}`;
     const event = createEvent(state, shotClockState, eventPlayType, finisher, 'missed_shot', desc);
     event.shotZone = shotZone;
     Object.assign(event, touch);
@@ -61,7 +63,7 @@ export function finishShot(
     const ftAttempts = POINTS_BY_ZONE[shotZone] === 3 ? 3 : 2;
     const ftResult = resolveFreeThrows(finisher, finisherFatigue, ftAttempts, state.rng);
 
-    const desc = `${finisher.firstName} ${finisher.lastName} fouled on a ${ftAttempts === 3 ? 'three-pointer' : shotZone === 'rim' ? 'layup' : touch?.shotStyle === 'paint' ? 'shot in the paint' : 'jumper'} by ${finisherDefender.firstName} ${finisherDefender.lastName}. FT: ${ftResult.made}/${ftResult.attempted}`;
+    const desc = `${finisher.firstName} ${finisher.lastName} fouled on a ${ftAttempts === 3 ? 'three-pointer' : putback ? 'putback' : shotZone === 'rim' ? 'layup' : touch?.shotStyle === 'paint' ? 'shot in the paint' : 'jumper'} by ${finisherDefender.firstName} ${finisherDefender.lastName}. FT: ${ftResult.made}/${ftResult.attempted}`;
     const event = createEvent(state, shotClockState, eventPlayType, finisher, 'foul', desc);
     event.shotZone = shotZone;
     Object.assign(event, touch);
@@ -81,7 +83,7 @@ export function finishShot(
 
   if (shotResult.made) {
     let totalPoints = shotResult.points;
-    let desc = `${finisher.firstName} ${finisher.lastName} makes ${describeShotZone(shotZone, touch?.shotStyle)}`;
+    let desc = putback ? `${shooter} puts it back in` : `${shooter} makes ${describeShotZone(shotZone, touch?.shotStyle)}`;
 
     // The ONLY assist source is the chain: the player who threw the pass into
     // this make is credited. No pass → no assist (a self-created shot).
@@ -126,7 +128,7 @@ export function finishShot(
   }
 
   // Missed shot
-  const desc = `${finisher.firstName} ${finisher.lastName} misses ${describeShotZone(shotZone, touch?.shotStyle)}`;
+  const desc = `${shooter} misses ${putback ? 'the putback' : describeShotZone(shotZone, touch?.shotStyle)}`;
   const event = createEvent(state, shotClockState, eventPlayType, finisher, 'missed_shot', desc);
   event.shotZone = shotZone;
   Object.assign(event, touch);

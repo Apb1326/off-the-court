@@ -1,10 +1,10 @@
 import { Player } from '@/models/player';
-import { PlayByPlayEvent, TurnoverType } from '@/models/game';
+import { PlayByPlayEvent, PlayType, TurnoverType } from '@/models/game';
 import { ClockState, advanceClock, isShotClockViolation } from '../clock';
 import {
   ASSIST_WINDOW_SECONDS, CLOCK_STOPS_ON_MAKES_SECONDS, TOUCH_BRING_UP_FOCUS, TOUCH_BRING_UP_POSITION,
   TOUCH_BRING_UP_SECONDS, TOUCH_CHARGE_BY_HELPER, TOUCH_DRIVE_SECONDS, TOUCH_FLIGHT_SECONDS, TOUCH_HOLD_SECONDS,
-  TOUCH_INBOUND_SECONDS, TOUCH_MAX_DECISIONS, TOUCH_MIN_SHOT_SECONDS, TOUCH_RELEASE_SECONDS, TOUCH_SHOOT_SECONDS,
+  TOUCH_INBOUND_SECONDS, TOUCH_MAX_DECISIONS, TOUCH_MIN_SHOT_SECONDS, TOUCH_PUTBACK_SECONDS, TOUCH_RELEASE_SECONDS, TOUCH_SHOOT_SECONDS,
   TOUCH_SWING_CREATE_PROB, TOUCH_SWING_SECONDS,
 } from '../constants';
 import { GameState, PossessionResult, addTurnoverStats, appendEvent, createEvent, updateState } from '../game-state';
@@ -14,7 +14,7 @@ import { finishShot } from '../shot-outcome';
 import { resolveShot } from '../shot';
 import { clockUsageMultiplier } from '../tactics';
 import { LossOdds, dribbleLoss, dribblesFor, drawRolls, driveOdds, foulChance, isLeftOpen, offBallFoulChance, passLoss, seconds } from './actions';
-import { Ball, Court, Shot, TouchInput, advantageAfterPass, lowerAdvantage, shotLook } from './court';
+import { Ball, Court, LOOKS, Shot, ShotLook, TouchInput, advantageAfterPass, lowerAdvantage, shotLook } from './court';
 import { chooseOption, playOnValue, weighOptions } from './decision';
 import { Help, helpChance, pickHelper, swapChance } from './help';
 import { assignMatchups, pickByRoll } from './matchups';
@@ -50,7 +50,10 @@ export function playTouches(state: GameState, input: TouchInput): PossessionResu
     location: start, held: 0, dribbles: 0, advantage: 'none', advantagePassed: false, drove: false, spentDrives: 0, holds: 0,
   };
   let clock = state.clock;
-  if (start === 'paint') court.goesInside(ball.handler, clock.gameClock);
+  if (start === 'paint') {
+    court.goesInside(ball.handler, clock.gameClock);
+    ball.scramble = court.scramble(clock.gameClock);
+  }
 
   let news = ''; // what the defense just did, told with the next event
   /** Write a step that does not end the possession. */
@@ -96,17 +99,19 @@ export function playTouches(state: GameState, input: TouchInput): PossessionResu
     const pick = chooseOption(options, rolls.choice);
     state.diagDecision?.({
       possessionNumber: state.possessionNumber, handlerId: ball.handler.id, shotClock: clock.shotClock,
-      continueValue: playOnValue(left, ball.advantage), action: pick.action,
+      continueValue: playOnValue(left, ball.advantage), action: pick.action === 'putback' ? 'shoot' : pick.action,
       eventIndex: state.playByPlay.length, guarding: new Map(coverage.men),
     });
     if (ball.handler.id === primaryPlayer.id) setPending = false;
 
-    if (pick.action === 'shoot') {
+    if (pick.action === 'shoot' || pick.action === 'putback') {
       // A hurried shot still beats the clock, down to the shortest possible release.
       if (left < TOUCH_MIN_SHOT_SECONDS) return runOut(state, input, ball, clock);
-      const spent = Math.min(seconds(TOUCH_SHOOT_SECONDS, rolls.time), tenths(left - 0.1));
+      const isPutback = pick.action === 'putback';
+      const spent = Math.min(seconds(isPutback ? TOUCH_PUTBACK_SECONDS : TOUCH_SHOOT_SECONDS, rolls.time), tenths(left - 0.1));
       ball.held = tenths(ball.held + spent);
-      return tellFirst(news, state, () => shoot(state, court, ball, advanceClock(clock, spent), passes));
+      const look = isPutback ? LOOKS.putback : shotLook(playType, ball.handler.id === primaryPlayer.id, ball);
+      return tellFirst(news, state, () => shoot(state, court, ball, look, advanceClock(clock, spent), passes));
     }
 
     if (pick.action === 'hold') {
@@ -123,6 +128,7 @@ export function playTouches(state: GameState, input: TouchInput): PossessionResu
       }
       ball.advantage = lowerAdvantage(ball.advantage);
       ball.holds++;
+      ball.scramble = undefined; // the defense has found its men again
       const backsOut = ball.drove;
       if (backsOut) {
         Object.assign(ball, { location: 'perimeter', drove: false, help: undefined });
@@ -338,10 +344,9 @@ function loseBall(
   return { state: ns, switchPossession: true, isDeadBall: thief === undefined };
 }
 
-function shoot(state: GameState, court: Court, ball: Ball, release: ClockState, passes: number): PossessionResult {
+function shoot(state: GameState, court: Court, ball: Ball, look: ShotLook, release: ClockState, passes: number): PossessionResult {
   const { input } = court;
   const { handler } = ball;
-  const look = shotLook(input.playType, handler.id === input.primaryPlayer.id, ball);
   const { zones, weights } = court.zones(handler, look);
   const zone = state.rng.weightedChoice(zones, weights);
   const shot: Shot = {
@@ -360,6 +365,9 @@ function shoot(state: GameState, court: Court, ball: Ball, release: ClockState, 
   // The only assist source: the last pass, if the shot came straight off it.
   const assister = ball.held <= ASSIST_WINDOW_SECONDS ? ball.passer : undefined;
 
+  // Reported as what it was, not as the set it grew out of. Everything else keeps the set until S4.5b.
+  const label: PlayType = look === LOOKS.putback ? 'putback' : input.playType;
+
   state.diagShot?.({
     initialPlayType: input.playType,
     terminalPlayType: look.action,
@@ -369,7 +377,7 @@ function shoot(state: GameState, court: Court, ball: Ball, release: ClockState, 
     zone,
     made: result.made,
     assisted: result.made && assister !== undefined,
-    emittedPlayType: input.playType,
+    emittedPlayType: label,
     shooterId: handler.id,
     zoneThreePointBias: court.threeBias,
     zoneRimDeterrence: input.rimDeterrence,
@@ -378,7 +386,7 @@ function shoot(state: GameState, court: Court, ball: Ball, release: ClockState, 
 
   return finishShot(state, {
     finisher: handler, finisherFatigue: court.fatigue(handler), finisherDefender: defender, shotZone: zone,
-    shotResult: result, shotClockState: release, eventPlayType: input.playType, assister,
+    shotResult: result, shotClockState: release, eventPlayType: label, assister,
     boards: court.boards, spots: court.spots(release.gameClock),
     touch: { ...describeBall(ball), shotStyle: look.style, contest: result.contestLevel },
   }, input.offPlayers, input.defPlayers, input.isHome);

@@ -115,7 +115,7 @@ export const PLAY_TYPE_EFFICIENCY_MOD: Record<PlayType, number> = {
   cut: 0.08,
   off_screen: 0.02,
   handoff: 0.01,
-  putback: 0.10,
+  putback: 0, // was 0.10; the touch loop decides how open and how crowded a putback is (S4.5a)
 };
 
 // Shot zone probabilities by play type. Pre-multiplier weights: selectShotZone
@@ -965,6 +965,27 @@ export const TOUCH_BLOCK_MIN = 0.05;
 export const TOUCH_BLOCK_MAX = 0.6; // ceiling on the chance itself. Sane range 0.2-0.7
 // Contact also needs someone close. [design] Averages near 1 over all twos. Sane range 0-2.5.
 export const TOUCH_FOUL_BY_CONTEST = { open: 0.15, lightly_contested: 0.65, contested: 1.05, heavily_contested: 1.5 } as const;
+
+// --- After an offensive rebound (S4.5a).
+
+// Going straight back up: seconds from the rebound to the release. [design]
+// Quicker than a set shot. Sane range 0.2-1.5 at each end.
+export const TOUCH_PUTBACK_SECONDS = [0.3, 0.9] as const;
+// How much the rebounder wants to, before its worth moves it. [design] Set so that
+// about 4.7 rebounders per team-game shoot within 3 seconds, the [measured]
+// number. Sane range 1-60, on the scale of TOUCH_BASE_WEIGHT.
+export const TOUCH_PUTBACK_WEIGHT = 26;
+// How much more the rebounder looks to kick it out while the defense is still
+// collapsed. [design] Set so that about a quarter of quick second shots are
+// threes ([measured] 23%). Sane range 1-20.
+export const TOUCH_SCRAMBLE_PASS_MULT = 12;
+// Openness for a putback: bodies all around the rim, whoever is guarding the
+// rebounder. [design] Sane range -4 to 0; [measured] such shots go in 57%.
+export const TOUCH_OPEN_CROWD = -3;
+// Contact in that crowd is seldom called, against other shots as closely
+// contested. [measured] About 0.8 shooting fouls per team-game within 3 seconds
+// of 10.8 offensive rebounds, near 21% of unblocked misses. Sane range 0.1-1.
+export const TOUCH_PUTBACK_FOUL_MULT = 0.25;
 
 // SUPERSEDED: coarse hand-set league averages, kept only for reference. The
 // calibration oracle is now the derived TARGETS table in

@@ -4,7 +4,7 @@ import { Advantage, BallLocation, PlayByPlayEvent, PlayType, ShotZone } from '@/
 import {
   OFFENSE_KEEPS_BALL_SHOT_CLOCK, SHOT_CLOCK_PRESSURE_THRESHOLD, SHOT_CLOCK_RUSH_PENALTY, SPACING_ADVANTAGE_COEF,
   SPACING_ADVANTAGE_MAX, SPACING_ADVANTAGE_MIN, SPACING_OPENNESS_COEF,
-  TOUCH_CONTINUE_VALUE, TOUCH_LATE_SECONDS, TOUCH_SCRAMBLE_SECONDS,
+  TOUCH_CONTINUE_VALUE, TOUCH_LATE_SECONDS, TOUCH_PUTBACK_FOUL_MULT, TOUCH_SCRAMBLE_SECONDS,
 } from '../constants';
 import { DefensivePressure } from '../defense';
 import { getEffectiveRating } from '../fatigue';
@@ -55,6 +55,11 @@ export interface Ball {
   holds: number;
   /** A second defender is on this player, and someone is open because of it. */
   help?: Help;
+  /**
+   * Set on the first decision after an offensive rebound: the defense has
+   * collapsed to the rim. Holds the teammates whose own defender went there.
+   */
+  scramble?: ReadonlySet<string>;
   /** Still open from the help before the last pass: the extra pass finds them. */
   openId?: string;
 }
@@ -65,6 +70,8 @@ export interface ShotLook {
   action: PlayType;
   style: NonNullable<PlayByPlayEvent['shotStyle']>;
   zones: readonly ShotZone[];
+  /** Comes off the dribble rather than off a catch. */
+  offDribble: boolean;
 }
 
 export const CATCH_ZONES: readonly ShotZone[] = ['corner_three', 'above_break_three', 'deep_three', 'long_midrange', 'short_midrange'];
@@ -73,23 +80,23 @@ export const PAINT_ZONES: readonly ShotZone[] = ['rim', 'short_midrange'];
 
 /** Every look there is. Fixed objects, so what a shot is worth can be cached by index. */
 export const LOOKS = {
-  catch: { index: 0, action: 'spot_up', style: 'jumper', zones: CATCH_ZONES },
-  dribble: { index: 1, action: 'isolation', style: 'jumper', zones: DRIBBLE_ZONES },
-  dribbleOffScreen: { index: 2, action: 'pick_and_roll', style: 'jumper', zones: DRIBBLE_ZONES },
-  drive: { index: 3, action: 'isolation', style: 'paint', zones: PAINT_ZONES },
-  driveOffScreen: { index: 4, action: 'pick_and_roll', style: 'paint', zones: PAINT_ZONES },
-  paintCatch: { index: 5, action: 'cut', style: 'paint', zones: PAINT_ZONES },
-  postUp: { index: 6, action: 'post_up', style: 'paint', zones: PAINT_ZONES },
+  catch: { index: 0, action: 'spot_up', style: 'jumper', zones: CATCH_ZONES, offDribble: false },
+  dribble: { index: 1, action: 'isolation', style: 'jumper', zones: DRIBBLE_ZONES, offDribble: true },
+  dribbleOffScreen: { index: 2, action: 'pick_and_roll', style: 'jumper', zones: DRIBBLE_ZONES, offDribble: true },
+  drive: { index: 3, action: 'isolation', style: 'paint', zones: PAINT_ZONES, offDribble: true },
+  driveOffScreen: { index: 4, action: 'pick_and_roll', style: 'paint', zones: PAINT_ZONES, offDribble: true },
+  paintCatch: { index: 5, action: 'cut', style: 'paint', zones: PAINT_ZONES, offDribble: false },
+  postUp: { index: 6, action: 'post_up', style: 'paint', zones: PAINT_ZONES, offDribble: false },
+  /** Straight back up after an offensive rebound. */
+  putback: { index: 7, action: 'putback', style: 'paint', zones: PAINT_ZONES, offDribble: false },
 } as const satisfies Record<string, ShotLook>;
 
-/** Looks that come off the dribble rather than off a catch. */
-const DRIBBLE_ACTIONS: readonly PlayType[] = ['isolation', 'pick_and_roll'];
-
 /** The set label stays on events; only the look's action reaches the shot math. */
-export function shotLook(set: PlayType, isPrimary: boolean, ball: Pick<Ball, 'location' | 'drove' | 'dribbles'>): ShotLook {
+export function shotLook(set: PlayType, isPrimary: boolean, ball: Pick<Ball, 'location' | 'drove' | 'dribbles'> & { source?: Ball['source'] }): ShotLook {
   const offScreen = set === 'pick_and_roll';
   if (ball.location === 'paint') {
     if (ball.drove) return offScreen ? LOOKS.driveOffScreen : LOOKS.drive;
+    if (ball.source === 'rebound') return LOOKS.drive; // gathered it first, so on their own from there
     return set === 'post_up' && isPrimary ? LOOKS.postUp : LOOKS.paintCatch;
   }
   if (ball.dribbles === 0) return LOOKS.catch;
@@ -105,7 +112,8 @@ export function lowerAdvantage(a: Advantage): Advantage {
  * all of it. Anyone else catches it a level lower, because their own defender
  * never left.
  */
-export function advantageAfterPass(ball: Pick<Ball, 'advantage' | 'help' | 'openId'>, receiver: Player): Advantage {
+export function advantageAfterPass(ball: Pick<Ball, 'advantage' | 'help' | 'openId' | 'scramble'>, receiver: Player): Advantage {
+  if (ball.scramble) return ball.scramble.has(receiver.id) ? 'beaten' : 'half';
   if (ball.help?.left.id === receiver.id) return 'beaten';
   if (ball.help?.kind === 'double' || ball.openId === receiver.id) return 'half';
   return lowerAdvantage(ball.advantage);
@@ -144,7 +152,7 @@ interface Seat {
   defender: Player;
   spacing: number;
   zones: (ZoneOdds | undefined)[]; // by look
-  values: (number | undefined)[];  // by everything in Shot, a fixed 882 slots; cleared when the defender changes
+  values: Map<number, number>;     // by everything in Shot; cleared when the defender changes
   helpers?: Helper[];
 }
 
@@ -173,7 +181,7 @@ export class Court {
       defender: defPlayers.find((d) => d.id === coverage.men.get(p.id))!,
       spacing: computeSpacing(offPlayers.filter((o) => o.id !== p.id)),
       zones: [],
-      values: [],
+      values: new Map(),
     }]));
   }
 
@@ -187,7 +195,7 @@ export class Court {
     for (const p of [a, b]) {
       const seat = this.seats.get(p.id)!;
       seat.defender = this.input.defPlayers.find((d) => d.id === this.coverage.men.get(p.id))!;
-      seat.values = [];
+      seat.values.clear();
     }
     for (const seat of this.seats.values()) seat.helpers = undefined;
   }
@@ -210,6 +218,15 @@ export class Court {
   spots(gameClock: number): Spots {
     const recent = (seen: Map<string, number>) => new Set([...seen].filter(([, at]) => at - gameClock <= TOUCH_SCRAMBLE_SECONDS).map(([id]) => id));
     return { inside: recent(this.coverage.inside), offTheirMan: recent(this.coverage.helped) };
+  }
+
+  /** Teammates of the rebounder whose defenders have been drawn to the rim. */
+  scramble(gameClock: number): ReadonlySet<string> {
+    const { inside, offTheirMan } = this.spots(gameClock);
+    return new Set(this.input.offPlayers.map((p) => p.id).filter((id) => {
+      const guard = this.coverage.men.get(id)!;
+      return inside.has(guard) || offTheirMan.has(guard);
+    }));
   }
 
   /** The same for a shot not taken yet: only what the shot itself says, so its worth can be kept. */
@@ -285,14 +302,15 @@ export class Court {
     const { pressure, offMomentum, coastMod } = this.input;
     const spacing = this.spacing(p);
     const defender = this.contester(p, shot);
-    const how: Contester = shot.help === undefined ? 'own' : shot.help.kind === 'help' ? 'helper' : 'doubled';
+    const crowd = shot.look.action === 'putback';
+    const how: Contester = crowd ? 'crowd' : shot.help === undefined ? 'own' : shot.help.kind === 'help' ? 'helper' : 'doubled';
     const pressureBonus = pressure.contestBonus - SPACING_OPENNESS_COEF * spacing;
     return {
       pressureBonus,
-      foulMult: pressure.foulMult,
+      foulMult: pressure.foulMult * (crowd ? TOUCH_PUTBACK_FOUL_MULT : 1),
       momentum: offMomentum,
       contestOdds: contestOdds({
-        offDribble: DRIBBLE_ACTIONS.includes(shot.look.action),
+        offDribble: shot.look.offDribble,
         advantage: shot.advantage,
         // A look handed over by a pass is only clean on a spaced floor.
         spacingFactor: shot.passed
@@ -313,7 +331,9 @@ export class Court {
     // 0 for their own defender, 1-5 for a helper by lineup place, 6 for a double.
     const who = shot.help === undefined ? 0 : shot.help.kind === 'double' ? 6 : 1 + this.input.defPlayers.indexOf(shot.help.defender);
     const key = (((shot.look.index * 3 + ADVANTAGE_INDEX[shot.advantage]) * 2 + (shot.passed ? 1 : 0)) * 3 + lateStage(shot.shotClock)) * 7 + who;
-    return seat.values[key] ??= this.workOutShot(p, shot);
+    let value = seat.values.get(key);
+    if (value === undefined) seat.values.set(key, value = this.workOutShot(p, shot));
+    return value;
   }
 
   private workOutShot(p: Player, shot: Shot): number {

@@ -1,12 +1,12 @@
 import { Advantage } from '@/models/game';
 import {
-  TOUCH_LATE_SECONDS, TOUCH_OPEN_ADVANTAGE, TOUCH_OPEN_CATCH, TOUCH_OPEN_CUTS, TOUCH_OPEN_DOUBLED, TOUCH_OPEN_DRIBBLE,
+  TOUCH_LATE_SECONDS, TOUCH_OPEN_ADVANTAGE, TOUCH_OPEN_CATCH, TOUCH_OPEN_CROWD, TOUCH_OPEN_CUTS, TOUCH_OPEN_DOUBLED, TOUCH_OPEN_DRIBBLE,
   TOUCH_OPEN_HELPER, TOUCH_OPEN_LATE, TOUCH_OPEN_SKILL_COEF, SHOT_CLOCK_PRESSURE_THRESHOLD,
 } from '../constants';
 import { ShotFamily } from '../shot';
 
-/** Who is contesting: the shooter's own defender, a helper who stepped in, or two at once. */
-export type Contester = 'own' | 'helper' | 'doubled';
+/** Who is contesting: the shooter's own defender, a helper who stepped in, two at once, or everyone still at the rim after a miss. */
+export type Contester = 'own' | 'helper' | 'doubled' | 'crowd';
 
 export interface OpennessInput {
   offDribble: boolean;
@@ -38,6 +38,7 @@ export function contestOdds(input: OpennessInput): Record<ShotFamily, readonly n
   let open = input.offDribble ? TOUCH_OPEN_DRIBBLE : TOUCH_OPEN_CATCH;
   if (input.contester === 'doubled') open += TOUCH_OPEN_DOUBLED;
   else if (input.contester === 'helper') open += TOUCH_OPEN_HELPER;
+  else if (input.contester === 'crowd') open += TOUCH_OPEN_CROWD;
   else {
     const late = TOUCH_OPEN_ADVANTAGE[input.advantage];
     open += late > 0 ? late * input.spacingFactor : late;

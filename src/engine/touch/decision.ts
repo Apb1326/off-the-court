@@ -5,13 +5,13 @@ import {
   TOUCH_DRIVE_TENDENCY_COEF, TOUCH_DRIVE_TENDENCY_MEAN, TOUCH_EARLY_SHOT_MULT, TOUCH_FINISH_MULT, TOUCH_FLIGHT_SECONDS,
   TOUCH_HOLD_SECONDS, TOUCH_HOLD_SKILL_COEF, TOUCH_HOLD_SKILL_MIN,
   TOUCH_INITIATE_HOLD_MULT, TOUCH_OPEN_MAN_MULT, TOUCH_PAINT_CATCH_MULT, TOUCH_PAINT_TENDENCY_MEAN, TOUCH_RELEASE_SECONDS,
-  TOUCH_REPEAT_DRIVE_MULT, TOUCH_REPEAT_HOLD_MULT, TOUCH_RETURN_PASS_MULT, TOUCH_SET_DRIVE_MULT, TOUCH_SET_SHOOT_MULT, TOUCH_SET_TARGET_MULT,
+  TOUCH_PUTBACK_SECONDS, TOUCH_PUTBACK_WEIGHT, TOUCH_REPEAT_DRIVE_MULT, TOUCH_REPEAT_HOLD_MULT, TOUCH_RETURN_PASS_MULT, TOUCH_SCRAMBLE_PASS_MULT, TOUCH_SET_DRIVE_MULT, TOUCH_SET_SHOOT_MULT, TOUCH_SET_TARGET_MULT,
   TOUCH_SHOOT_SECONDS,
 } from '../constants';
 import { freeThrowProbability } from '../shot';
 import { openManWeight } from '../spacing';
 import { dribbleLoss, driveOdds, foulChance, isLeftOpen, offBallFoulChance, passLoss } from './actions';
-import { Ball, Court, Shot, advantageAfterPass, continueValue, lowerAdvantage, shotLook } from './court';
+import { Ball, Court, LOOKS, Shot, advantageAfterPass, continueValue, lowerAdvantage, shotLook } from './court';
 import { helpChance } from './help';
 import { pickByRoll } from './matchups';
 
@@ -21,6 +21,7 @@ interface Valued {
 }
 export type Option = Valued & (
   | { action: 'shoot' }
+  | { action: 'putback' }
   | { action: 'drive' }
   | { action: 'hold' }
   | { action: 'pass'; receiver: Player; toPaint: boolean }
@@ -70,7 +71,16 @@ export function weighOptions(court: Court, ball: Ball, shotClock: number, second
 
   // Shoot now.
   const shootAt = shotClock - middle(TOUCH_SHOOT_SECONDS);
-  options.push({
+  if (ball.scramble) {
+    // Fresh off the glass: straight back up, before anyone settles.
+    options.push({
+      action: 'putback',
+      value: court.shotValue(handler, {
+        look: LOOKS.putback, advantage: 'none', passed: false, shotClock: shotClock - middle(TOUCH_PUTBACK_SECONDS),
+      }),
+      weight: TOUCH_PUTBACK_WEIGHT,
+    });
+  } else options.push({
     action: 'shoot',
     value: court.shotValue(handler, {
       look: shotLook(playType, isPrimary, ball), advantage: ball.advantage, passed: ball.advantagePassed, shotClock: shootAt, help: ball.help,
@@ -124,7 +134,8 @@ export function weighOptions(court: Court, ball: Ball, shotClock: number, second
     const target = forReceiver && setPending;
     const weight = (TOUCH_BASE_WEIGHT.pass / teammates.length) * court.usageShare(receiver)
       * (target ? TOUCH_SET_TARGET_MULT : 1)
-      * (isLeftOpen(ball, receiver) ? TOUCH_OPEN_MAN_MULT : 1)
+      * (isLeftOpen(ball, receiver) || ball.scramble?.has(receiver.id) ? TOUCH_OPEN_MAN_MULT : 1)
+      * (ball.scramble ? TOUCH_SCRAMBLE_PASS_MULT : 1)
       * (receiver.id === ball.passer?.id ? TOUCH_RETURN_PASS_MULT : 1);
     const add = (toPaint: boolean, w: number) => {
       const look = shotLook(playType, forReceiver, { location: toPaint ? 'paint' : 'perimeter', drove: false, dribbles: 0 });
