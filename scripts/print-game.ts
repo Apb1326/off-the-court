@@ -37,8 +37,12 @@ async function main(): Promise<void> {
   const inGame = [...roster(home), ...roster(away)];
   const lastName = new Map(inGame.map((p) => [p.id,
     inGame.some((o) => o.id !== p.id && o.lastName === p.lastName) ? `${p.firstName[0]}. ${p.lastName}` : p.lastName]));
+  const byId = new Map(inGame.map((p) => [p.id, `${p.firstName} ${p.lastName}`]));
   const text = (e: PlayByPlayEvent) => e.description
-    + (e.outcome === 'and_one' ? ` and is fouled. FT: ${e.freeThrowsMade ?? 0}/${e.freeThrowsAttempted ?? 0}` : '');
+    + (e.outcome === 'and_one' ? ` and is fouled by ${byId.get(e.foulPlayerId!)}. FT: ${e.freeThrowsMade ?? 0}/${e.freeThrowsAttempted ?? 0}` : '');
+  // How close the defense was, and whose job it was.
+  const contest = (e: PlayByPlayEvent) => (e.contest === undefined ? '' : ` [${e.contest.replaceAll('_', ' ')}`
+    + `${e.doubleTeam ? ', double-teamed' : e.helpPlayerId ? `, ${lastName.get(e.helpPlayerId)} helping off ${lastName.get(e.openPlayerId!)}` : ''}]`);
 
   const possessions = new Map<number, PlayByPlayEvent[]>();
   for (const e of sim.playByPlay) {
@@ -65,7 +69,7 @@ async function main(): Promise<void> {
     if (all) {
       console.log(`\n${number}. ${team.abbreviation}, ${set}  (${score})`);
       for (const e of events) {
-        console.log(`   ${String(e.stepNumber).padStart(2)}  ${clock(e.gameClock).padStart(7)}  ${e.shotClock.toFixed(1).padStart(4)}  ${text(e)}`);
+        console.log(`   ${String(e.stepNumber).padStart(2)}  ${clock(e.gameClock).padStart(7)}  ${e.shotClock.toFixed(1).padStart(4)}  ${text(e)}${contest(e)}`);
       }
       continue;
     }

@@ -9,7 +9,7 @@
  */
 import type { GameDiagObserver } from '../src/engine';
 import { POINTS_BY_ZONE } from '../src/engine/constants';
-import type { PlayByPlayEvent } from '../src/models/game';
+import type { ContestLevel, PlayByPlayEvent } from '../src/models/game';
 
 type Decision = Parameters<NonNullable<GameDiagObserver['onDecision']>>[0];
 
@@ -28,10 +28,15 @@ export const CONTINUE_BUCKETS: [string, number][] = [['0-2', 2], ['2-4', 4], ['4
 export const MAX_TOUCH = 6;
 export const MAX_PASSES = 7;
 
+/** The engine's contest levels as NBA distance bands. Fixed before S4.4's tuning (constants.ts, TOUCH_OPEN_CUTS). */
+export const BAND_OF: Record<ContestLevel, string> = {
+  open: '6+ft', lightly_contested: '4-6ft', contested: '2-4ft', heavily_contested: '0-2ft',
+};
+
 /** Counts whose definition covers the whole game but which exist only for half-court touches so far. */
-export const HALF_COURT_ONLY = /^volume\.(catchShootFga|pullUpFga|potentialAst|secondaryAst)$|^share\.(touchTime|dribbles)\./;
+export const HALF_COURT_ONLY = /^volume\.(catchShootFga|pullUpFga|potentialAst|secondaryAst)$|^(share|efg)\.(touchTime|dribbles|defenderDistance|cross)\.|^open\./;
 /** Counts that are complete: drives are a half-court measure, and every shot has a shot clock. */
-export const WHOLE_ENGINE = /^volume\.(drives|driveFga|drivePasses|driveTov|driveFouls)$|^drive\.|^share\.shotClock\.|^clock\.late$/;
+export const WHOLE_ENGINE = /^volume\.(drives|driveFga|drivePasses|driveTov|driveFouls)$|^drive\.|^(share|efg)\.shotClock\.|^clock\.late$|^defense\.(foul|tov|blkThree)|^foulRate\./;
 
 export class TouchTally {
   readonly counts: Record<string, number> = {};
@@ -65,7 +70,8 @@ export class TouchTally {
     for (const possession of byNumber.values()) this.addPossession(possession);
     for (const e of events) {
       // The clock shares cover every shot; with the shot clock off there is none to read.
-      if (isFga(e) && e.shotClock < e.gameClock) this.add(`shotClock.${bucketOf(e.shotClock, CLOCKS)}.fga`);
+      if (isFga(e) && e.shotClock < e.gameClock) this.addShot(`shotClock.${bucketOf(e.shotClock, CLOCKS)}`, e);
+      this.addDefense(e);
     }
 
     // What the handler believed, beside what the possession scored after that.
@@ -80,6 +86,64 @@ export class TouchTally {
       this.beliefs.set(key, b);
     }
     this.decisions = [];
+  }
+
+  private addShot(key: string, e: PlayByPlayEvent): void {
+    this.add(`${key}.fga`);
+    if (!e.shotMade) return;
+    this.add(`${key}.fgm`);
+    if (POINTS_BY_ZONE[e.shotZone!] === 3) this.add(`${key}.fg3m`);
+  }
+
+  /** Fouls, turnovers, steals and blocks, for the whole game and split into half court and the old transition chain. */
+  private addDefense(e: PlayByPlayEvent): void {
+    const where = e.ballLocation === undefined ? 'transition' : 'half';
+    const both = (key: string, by = 1) => {
+      this.add(key, by);
+      this.add(`${where}.${key}`, by);
+    };
+    if (e.shotZone) {
+      const worth = POINTS_BY_ZONE[e.shotZone];
+      if (e.shotMade) both(`made${worth}`);
+      else if (e.outcome === 'missed_shot' && !e.blockPlayerId) both(`openMiss${worth}`);
+      if (e.outcome === 'and_one') {
+        both('foulMade');
+        both(`andOne${worth}`);
+      } else if (e.outcome === 'foul') both(worth === 3 ? 'foulMissedThree' : 'foulMissedTwo');
+      if (e.foulPlayerId) both('fta.shot', e.freeThrowsAttempted);
+      if (e.blockPlayerId) {
+        both('block');
+        both(worth === 3 ? 'blkThree' : `block.${e.shotZone}`);
+        if (e.helpPlayerId === e.blockPlayerId) this.add('block.byHelper');
+      }
+      if (e.contest && isFga(e)) {
+        this.addShot(`defenderDistance.${BAND_OF[e.contest]}`, e);
+        this.addShot(`cross.${BAND_OF[e.contest]}.${bucketOf(e.dribbles!, DRIBBLES)}`, e);
+        this.add(`${worth === 3 ? 'threes' : 'twos'}.${BAND_OF[e.contest]}`);
+      }
+    } else if (e.outcome === 'foul') {
+      if (e.description.startsWith('Intentional')) {
+        both('foulIntentional');
+        both('fta.intentional', e.freeThrowsAttempted);
+      } else {
+        both('foulNonShooting');
+        if (e.freeThrowsAttempted) {
+          both('foulPenalty');
+          both('fta.penalty', e.freeThrowsAttempted);
+        }
+      }
+    }
+    if (e.outcome === 'turnover') {
+      both('turnover');
+      if (e.foulPlayerId) both('foulOffensive');
+      const kind = { bad_pass: 'tovBadPassOut', out_of_bounds: 'tovBallOut', travel: 'tovTravel', shot_clock_violation: 'tovShotClock' } as Record<string, string>;
+      if (kind[e.turnoverType!]) both(kind[e.turnoverType!]);
+      if (e.stealCause) both(`steal.${e.stealCause}`);
+    }
+    if (e.outcome === 'drive' && e.ballLocation === 'paint') {
+      this.add(`won.${e.advantage}`);
+      if (e.helpPlayerId) this.add(`helped.${e.advantage}`);
+    }
   }
 
   /** Seconds from crossing half court to the first shot, turnover or whistle. */
@@ -163,8 +227,8 @@ export class TouchTally {
       }
 
       if (isFga(e)) {
-        this.add(`touchTime.${bucketOf(e.secondsHeld!, TOUCH_TIMES)}.fga`);
-        this.add(`dribbles.${bucketOf(e.dribbles!, DRIBBLES)}.fga`);
+        this.addShot(`touchTime.${bucketOf(e.secondsHeld!, TOUCH_TIMES)}`, e);
+        this.addShot(`dribbles.${bucketOf(e.dribbles!, DRIBBLES)}`, e);
         if (isJumper(e) && e.dribbles === 0 && e.secondsHeld! <= 2) this.add('catchShootFga');
         if (isJumper(e) && e.dribbles! > 0) this.add('pullUpFga');
         if (caught && e.dribbles! <= 1) this.add('potentialAst');
