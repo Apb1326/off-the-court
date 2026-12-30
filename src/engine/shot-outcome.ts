@@ -22,7 +22,7 @@ export interface TakenShot {
   /** Credited if the shot goes in. */
   assister?: Player;
   /** Half-court touches only: how the shot came about. */
-  touch?: Pick<PlayByPlayEvent, 'ballLocation' | 'secondsHeld' | 'dribbles' | 'advantage' | 'shotStyle'>;
+  touch?: Pick<PlayByPlayEvent, 'ballLocation' | 'secondsHeld' | 'dribbles' | 'advantage' | 'shotStyle' | 'contest' | 'helpPlayerId' | 'openPlayerId' | 'doubleTeam'>;
 }
 
 /** Everything after a resolved shot: the event, free throws, the rebound, and who has the ball next. */
@@ -38,7 +38,7 @@ export function finishShot(
   const newState: GameState = { ...state, clock: shotClockState };
 
   if (shotResult.blocked) {
-    const desc = `${finisher.firstName} ${finisher.lastName}'s shot blocked by ${finisherDefender.firstName} ${finisherDefender.lastName}`;
+    const desc = `${finisher.firstName} ${finisher.lastName}'s shot blocked by ${finisherDefender.firstName} ${finisherDefender.lastName}${touch?.helpPlayerId === finisherDefender.id ? ', coming over to help' : ''}`;
     const event = createEvent(state, shotClockState, eventPlayType, finisher, 'missed_shot', desc);
     event.shotZone = shotZone;
     Object.assign(event, touch);

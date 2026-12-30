@@ -1,15 +1,18 @@
 import { Player } from '@/models/player';
 import { Advantage, PlayType } from '@/models/game';
 import {
-  TOUCH_ADVANTAGE_VALUE, TOUCH_BACK_OUT_MULT, TOUCH_BASE_WEIGHT, TOUCH_CHOICE_IQ_COEF, TOUCH_CHOICE_SHARPNESS, TOUCH_DRIVE_SECONDS,
+  DOUBLE_TEAM_PASS_PROB, OFFENSE_KEEPS_BALL_SHOT_CLOCK, TOUCH_ADVANTAGE_VALUE, TOUCH_BACK_OUT_MULT, TOUCH_BASE_WEIGHT, TOUCH_CHOICE_IQ_COEF, TOUCH_CHOICE_SHARPNESS, TOUCH_DRIVE_SECONDS,
   TOUCH_DRIVE_TENDENCY_COEF, TOUCH_DRIVE_TENDENCY_MEAN, TOUCH_EARLY_SHOT_MULT, TOUCH_FINISH_MULT, TOUCH_FLIGHT_SECONDS,
   TOUCH_HOLD_SECONDS, TOUCH_HOLD_SKILL_COEF, TOUCH_HOLD_SKILL_MIN,
-  TOUCH_INITIATE_HOLD_MULT, TOUCH_PAINT_CATCH_MULT, TOUCH_PAINT_TENDENCY_MEAN, TOUCH_RELEASE_SECONDS,
+  TOUCH_INITIATE_HOLD_MULT, TOUCH_OPEN_MAN_MULT, TOUCH_PAINT_CATCH_MULT, TOUCH_PAINT_TENDENCY_MEAN, TOUCH_RELEASE_SECONDS,
   TOUCH_REPEAT_DRIVE_MULT, TOUCH_REPEAT_HOLD_MULT, TOUCH_RETURN_PASS_MULT, TOUCH_SET_DRIVE_MULT, TOUCH_SET_SHOOT_MULT, TOUCH_SET_TARGET_MULT,
   TOUCH_SHOOT_SECONDS,
 } from '../constants';
-import { driveOdds, lossChance } from './actions';
-import { Ball, Court, advantageAfterPass, continueValue, lowerAdvantage, shotLook } from './court';
+import { freeThrowProbability } from '../shot';
+import { openManWeight } from '../spacing';
+import { dribbleLoss, driveOdds, foulChance, isLeftOpen, offBallFoulChance, passLoss } from './actions';
+import { Ball, Court, Shot, advantageAfterPass, continueValue, lowerAdvantage, shotLook } from './court';
+import { helpChance } from './help';
 import { pickByRoll } from './matchups';
 
 interface Valued {
@@ -49,12 +52,29 @@ export function weighOptions(court: Court, ball: Ball, shotClock: number, second
   const options: Option[] = [];
   // A later shot is only worth what the clock leaves time for.
   const inTime = (left: number) => Math.max(0, Math.min(1, left / TOUCH_SHOOT_SECONDS[1]));
+  // A foul away from the shot: two free throws in the penalty, otherwise the ball and more clock.
+  const fouled = (p: Player) => (court.input.inPenalty
+    ? 2 * freeThrowProbability(p, court.fatigue(p)) : playOnValue(Math.max(OFFENSE_KEEPS_BALL_SHOT_CLOCK, secondsLeft), 'none'));
+
+  // Having it in the paint: help may come, from the likeliest helper, and then a pass finds the player left open.
+  const insideValue = (p: Player, shot: Shot, left: number) => {
+    const alone = Math.max(inTime(left) * court.shotValue(p, shot), playOnValue(left, shot.advantage));
+    const h = helpChance(court, shot.advantage);
+    const helper = h > 0 ? court.likelyHelper(p) : undefined;
+    if (!helper) return alone;
+    const met = Math.max(
+      inTime(left) * court.shotValue(p, { ...shot, help: { defender: helper.defender, kind: 'help' } }),
+      playOnValue(left - middle(TOUCH_RELEASE_SECONDS) - TOUCH_FLIGHT_SECONDS, 'beaten'));
+    return (1 - h) * alone + h * met;
+  };
 
   // Shoot now.
   const shootAt = shotClock - middle(TOUCH_SHOOT_SECONDS);
   options.push({
     action: 'shoot',
-    value: court.shotValue(handler, shotLook(playType, isPrimary, ball), ball.advantage, ball.advantagePassed, shootAt),
+    value: court.shotValue(handler, {
+      look: shotLook(playType, isPrimary, ball), advantage: ball.advantage, passed: ball.advantagePassed, shotClock: shootAt, help: ball.help,
+    }),
     weight: TOUCH_BASE_WEIGHT.shoot * court.usageShare(handler)
       * (ball.drove ? TOUCH_FINISH_MULT : 1)
       * (setPending && !isPrimary && ball.advantage === 'none' ? TOUCH_EARLY_SHOT_MULT : 1)
@@ -64,16 +84,17 @@ export function weighOptions(court: Court, ball: Ball, shotClock: number, second
   // Attack. A drive that gets somewhere can be finished or played on from.
   if (ball.location === 'perimeter') {
     const spent = middle(TOUCH_DRIVE_SECONDS);
-    const odds = driveOdds(court, ball);
+    const lost = dribbleLoss(court, ball, 'drive').total;
+    const foul = foulChance(court, 'drive', court.defenderOf(handler));
+    const odds = driveOdds(court, ball, lost + foul);
     const inPaint = shotLook(playType, isPrimary, { location: 'paint', drove: true, dribbles: 1 });
-    const after = (advantage: Advantage) => Math.max(
-      inTime(secondsLeft - spent) * court.shotValue(handler, inPaint, advantage, false, shootAt - spent),
-      playOnValue(secondsLeft - spent, advantage));
+    const after = (advantage: Advantage) => insideValue(
+      handler, { look: inPaint, advantage, passed: false, shotClock: shootAt - spent }, secondsLeft - spent);
     const tendency = (handler.tendencies.isolationFreq + handler.tendencies.pickAndRollBallHandlerFreq) / TOUCH_DRIVE_TENDENCY_MEAN;
     options.push({
       action: 'drive',
       value: odds.beaten * after('beaten') + odds.half * after('half')
-        + odds.stopped * playOnValue(secondsLeft - spent, lowerAdvantage(ball.advantage)),
+        + odds.stopped * playOnValue(secondsLeft - spent, lowerAdvantage(ball.advantage)) + foul * fouled(handler),
       weight: TOUCH_BASE_WEIGHT.drive
         * (1 + TOUCH_DRIVE_TENDENCY_COEF * (tendency - 1))
         * TOUCH_REPEAT_DRIVE_MULT ** ball.spentDrives
@@ -83,9 +104,11 @@ export function weighOptions(court: Court, ball: Ball, shotClock: number, second
 
   // Keep it.
   const handling = Math.max(TOUCH_HOLD_SKILL_MIN, 1 + TOUCH_HOLD_SKILL_COEF * ((court.rating(handler, 'ballHandling') - 40) / 40));
+  const holdFoul = foulChance(court, 'hold', court.defenderOf(handler));
   options.push({
     action: 'hold',
-    value: playOnValue(secondsLeft - middle(TOUCH_HOLD_SECONDS), lowerAdvantage(ball.advantage)),
+    value: (1 - dribbleLoss(court, ball, 'hold').total - holdFoul) * playOnValue(secondsLeft - middle(TOUCH_HOLD_SECONDS), lowerAdvantage(ball.advantage))
+      + holdFoul * fouled(handler),
     weight: TOUCH_BASE_WEIGHT.hold * handling * TOUCH_REPEAT_HOLD_MULT ** ball.holds
       * (ball.drove ? TOUCH_BACK_OUT_MULT : 1)
       * (ball.source === 'bring_up' && ball.spentDrives === 0 ? TOUCH_INITIATE_HOLD_MULT : 1),
@@ -93,22 +116,25 @@ export function weighOptions(court: Court, ball: Ball, shotClock: number, second
 
   // Give it to each teammate.
   const passSpent = middle(TOUCH_RELEASE_SECONDS) + TOUCH_FLIGHT_SECONDS;
-  const handed = advantageAfterPass(ball);
   const teammates = offPlayers.filter((p) => p.id !== handler.id);
   for (const receiver of teammates) {
+    const handed = advantageAfterPass(ball, receiver);
+    const foul = offBallFoulChance(court, ball, receiver);
     const forReceiver = receiver.id === primaryPlayer.id;
     const target = forReceiver && setPending;
     const weight = (TOUCH_BASE_WEIGHT.pass / teammates.length) * court.usageShare(receiver)
       * (target ? TOUCH_SET_TARGET_MULT : 1)
+      * (isLeftOpen(ball, receiver) ? TOUCH_OPEN_MAN_MULT : 1)
       * (receiver.id === ball.passer?.id ? TOUCH_RETURN_PASS_MULT : 1);
     const add = (toPaint: boolean, w: number) => {
       const look = shotLook(playType, forReceiver, { location: toPaint ? 'paint' : 'perimeter', drove: false, dribbles: 0 });
-      const caught = Math.max(
-        inTime(secondsLeft - passSpent) * court.shotValue(receiver, look, handed, handed !== 'none', shootAt - passSpent),
-        playOnValue(secondsLeft - passSpent, handed));
+      const shot: Shot = { look, advantage: handed, passed: handed !== 'none', shotClock: shootAt - passSpent };
+      const left = secondsLeft - passSpent;
+      const caught = toPaint ? insideValue(receiver, shot, left)
+        : Math.max(inTime(left) * court.shotValue(receiver, shot), playOnValue(left, handed));
       options.push({
         action: 'pass', receiver, toPaint, weight: w,
-        value: (1 - lossChance(court, 'pass', handler, court.defenderOf(receiver))) * caught,
+        value: (1 - passLoss(court, ball, receiver, toPaint).total - foul) * caught + foul * fouled(receiver),
       });
     };
     // A post-up or cut starts with the catch inside; a stand-in until S4.5.
@@ -124,6 +150,17 @@ export function weighOptions(court: Court, ball: Ball, shotClock: number, second
   const sharpness = TOUCH_CHOICE_SHARPNESS * (1 + TOUCH_CHOICE_IQ_COEF * ((iq - 40) / 40));
   const reference = playOnValue(secondsLeft, ball.advantage);
   for (const o of options) o.weight = Math.max(0, o.weight) * Math.exp(sharpness * (o.value - reference));
+
+  // Two defenders on the ball force it out, toward whoever is most worth finding.
+  if (ball.help?.kind === 'double') {
+    let kept = 0, passed = 0;
+    for (const o of options) {
+      if (o.action === 'pass') passed += o.weight *= openManWeight(o.receiver);
+      else kept += o.weight;
+    }
+    const scale = (kept / passed) * (DOUBLE_TEAM_PASS_PROB / (1 - DOUBLE_TEAM_PASS_PROB));
+    for (const o of options) if (o.action === 'pass') o.weight *= scale;
+  }
   return options;
 }
 

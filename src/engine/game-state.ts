@@ -35,6 +35,11 @@ export interface GameState {
   touch?: TouchCarry;
   /** Player id -> the defender guarding them, both teams. Holds until one of the two leaves the floor. */
   matchups: Map<string, string>;
+  /**
+   * Who guards whom during this possession: the plan above, plus any switch made
+   * since. Reset when the possession changes.
+   */
+  coverage?: { possessionNumber: number; men: Map<string, string>; doubleDecided: boolean };
   previousPossessionTurnover: boolean;
   previousPossessionLongRebound: boolean;
   homeMomentum: number; // live hot/cold swing, decays each possession
@@ -69,6 +74,10 @@ export interface GameState {
     shotClock: number;
     /** Points the handler expects from playing on, including any advantage. */
     continueValue: number;
+    /** Where in the play-by-play this decision's event will go. */
+    eventIndex: number;
+    /** Who guards whom at this moment, attacker to defender. A copy. */
+    guarding: ReadonlyMap<string, string>;
     action: 'shoot' | 'drive' | 'pass' | 'hold';
   }) => void;
   /** The safety cap on decisions was reached, which is a bug. */

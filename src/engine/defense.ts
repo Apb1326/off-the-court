@@ -2,6 +2,7 @@ import { Player } from '@/models/player';
 import { DefensiveSystem } from '@/models/team';
 import { SeededRNG } from '@/lib/rng';
 import { getEffectiveRating } from './fatigue';
+import { TOUCH_DOUBLE_USAGE_FROM, TOUCH_DOUBLE_USAGE_FULL } from './constants';
 
 /**
  * Team-level defensive behavior: rim protection that deters drives, scheme/
@@ -78,4 +79,18 @@ export function shouldDoubleTeam(
   const over = (scoring - system.doubleTeamThreshold) / 20;
   const chance = Math.min(0.6, system.helpDefenseAggression * (0.3 + over));
   return rng.nextBool(chance);
+}
+
+/**
+ * Chance the defense doubles this player in the half court. The same read as
+ * shouldDoubleTeam, without the roll, and only for players the offense runs
+ * through: a low-usage specialist is no reason to leave someone open.
+ * `usageShare` is their usage over the average of the five on the floor.
+ */
+export function doubleTeamChance(primary: Player, system: DefensiveSystem, usageShare: number): number {
+  const { interiorScoring, midrangeShooting, outsideShooting } = primary.ratings;
+  const over = (Math.max(interiorScoring, midrangeShooting, outsideShooting) - system.doubleTeamThreshold) / 20;
+  if (over < 0) return 0;
+  const focus = (usageShare - TOUCH_DOUBLE_USAGE_FROM) / (TOUCH_DOUBLE_USAGE_FULL - TOUCH_DOUBLE_USAGE_FROM);
+  return Math.min(0.6, system.helpDefenseAggression * (0.3 + over)) * Math.max(0, Math.min(1, focus));
 }

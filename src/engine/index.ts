@@ -232,7 +232,7 @@ export function simulateGame(
       // player out. Box-score fouls are still derived from the event stream in
       // recordEventStats above; this is the in-game state, not a second stats
       // system. Keyed on foulPlayerId so every foul-bearing outcome (shooting,
-      // and-one, intentional, penalty, non-shooting) counts exactly once: each
+      // and-one, intentional, penalty, non-shooting, offensive) counts exactly once: each
       // new event is visited once, and only terminal events carry a foul.
       if (event.foulPlayerId) {
         gameState.fouls.set(event.foulPlayerId, (gameState.fouls.get(event.foulPlayerId) ?? 0) + 1);
@@ -540,6 +540,9 @@ function recordEventStats(stats: StatsAccumulator, event: PlayByPlayEvent): void
       stats.recordTurnover(event.primaryPlayerId);
       if (event.stealPlayerId) {
         stats.recordSteal(event.stealPlayerId);
+      }
+      if (event.foulPlayerId) { // an offensive foul, on the player who lost the ball
+        stats.recordFoul(event.foulPlayerId);
       }
       break;
 

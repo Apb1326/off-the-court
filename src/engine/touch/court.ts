@@ -1,8 +1,9 @@
 import { Player } from '@/models/player';
+import { DefensiveSystem } from '@/models/team';
 import { Advantage, BallLocation, PlayByPlayEvent, PlayType, ShotZone } from '@/models/game';
 import {
   BASE_OFFENSIVE_REBOUND_RATE, SHOT_CLOCK_PRESSURE_THRESHOLD, SHOT_CLOCK_RUSH_PENALTY, SPACING_ADVANTAGE_COEF,
-  SPACING_ADVANTAGE_MAX, SPACING_ADVANTAGE_MIN, SPACING_OPENNESS_COEF, TOUCH_ADVANTAGE_SHOT_BONUS,
+  SPACING_ADVANTAGE_MAX, SPACING_ADVANTAGE_MIN, SPACING_OPENNESS_COEF,
   TOUCH_CONTINUE_VALUE,
 } from '../constants';
 import { DefensivePressure } from '../defense';
@@ -12,6 +13,9 @@ import { explainShotZoneSelection } from '../play-types';
 import { ShotContext, expectedShotPoints } from '../shot';
 import { computeSpacing } from '../spacing';
 import { GameContext, threePointBias } from '../tactics';
+import { Help, Helper, possibleHelpers } from './help';
+import { switchMen } from './matchups';
+import { Contester, contestOdds, lateStage } from './openness';
 
 /** What the possession entry hands to the loop. */
 export interface TouchInput {
@@ -25,6 +29,9 @@ export interface TouchInput {
   rimDeterrence: number;
   offMomentum: number;
   coastMod: number;
+  defensiveSystem: DefensiveSystem;
+  /** The next foul on the defense sends the fouled player to the line. */
+  inPenalty: boolean;
 }
 
 /** The ball and the player who has it. */
@@ -45,6 +52,10 @@ export interface Ball {
   spentDrives: number;
   /** Holds so far in this touch, not counting the bring-up. */
   holds: number;
+  /** A second defender is on this player, and someone is open because of it. */
+  help?: Help;
+  /** Still open from the help before the last pass: the extra pass finds them. */
+  openId?: string;
 }
 
 /** How a shot from here would come about: its action, its style and the zones it can come from. */
@@ -70,6 +81,9 @@ export const LOOKS = {
   postUp: { index: 6, action: 'post_up', style: 'paint', zones: PAINT_ZONES },
 } as const satisfies Record<string, ShotLook>;
 
+/** Looks that come off the dribble rather than off a catch. */
+const DRIBBLE_ACTIONS: readonly PlayType[] = ['isolation', 'pick_and_roll'];
+
 /** The set label stays on events; only the look's action reaches the shot math. */
 export function shotLook(set: PlayType, isPrimary: boolean, ball: Pick<Ball, 'location' | 'drove' | 'dribbles'>): ShotLook {
   const offScreen = set === 'pick_and_roll';
@@ -85,9 +99,15 @@ export function lowerAdvantage(a: Advantage): Advantage {
   return a === 'beaten' ? 'half' : 'none';
 }
 
-/** The advantage a teammate gets with the ball: it survives one pass, then fades a level each time. */
-export function advantageAfterPass(ball: Pick<Ball, 'advantage' | 'advantagePassed'>): Advantage {
-  return ball.advantagePassed ? lowerAdvantage(ball.advantage) : ball.advantage;
+/**
+ * The advantage a teammate gets with the ball. The player left open by help gets
+ * all of it. Anyone else catches it a level lower, because their own defender
+ * never left.
+ */
+export function advantageAfterPass(ball: Pick<Ball, 'advantage' | 'help' | 'openId'>, receiver: Player): Advantage {
+  if (ball.help?.left.id === receiver.id) return 'beaten';
+  if (ball.help?.kind === 'double' || ball.openId === receiver.id) return 'half';
+  return lowerAdvantage(ball.advantage);
 }
 
 /** Points expected from playing on with `seconds` left. */
@@ -105,12 +125,23 @@ export interface ZoneOdds {
 
 const ADVANTAGE_INDEX: Record<Advantage, number> = { none: 0, half: 1, beaten: 2 };
 
+/** How a shot would be taken and who would be there. Without a helper it is the shooter's own defender. */
+export interface Shot {
+  look: ShotLook;
+  advantage: Advantage;
+  /** The advantage came with a pass. */
+  passed: boolean;
+  shotClock: number;
+  help?: Pick<Help, 'defender' | 'kind'>;
+}
+
 /** One offensive player for this call, with the values already worked out. */
 interface Seat {
   defender: Player;
   spacing: number;
   zones: (ZoneOdds | undefined)[]; // by look
-  values: (number | undefined)[];  // by look, advantage, how it came, and rush
+  values: (number | undefined)[];  // by everything in Shot, a fixed 882 slots; cleared when the defender changes
+  helpers?: Helper[];
 }
 
 /**
@@ -126,13 +157,14 @@ export class Court {
   constructor(
     private readonly state: GameState,
     readonly input: TouchInput,
-    matchups: ReadonlyMap<string, string>,
+    /** Who guards whom, shared with GameState.coverage so a switch outlives this call. */
+    private readonly coverage: Map<string, string>,
   ) {
     const { offPlayers, defPlayers } = input;
     this.threeBias = threePointBias(input.ctx);
     this.meanUsage = offPlayers.reduce((s, p) => s + p.tendencies.usageRate, 0) / offPlayers.length;
     this.seats = new Map(offPlayers.map((p) => [p.id, {
-      defender: defPlayers.find((d) => d.id === matchups.get(p.id))!,
+      defender: defPlayers.find((d) => d.id === coverage.get(p.id))!,
       spacing: computeSpacing(offPlayers.filter((o) => o.id !== p.id)),
       zones: [],
       values: [],
@@ -141,6 +173,28 @@ export class Court {
 
   defenderOf(p: Player): Player {
     return this.seats.get(p.id)!.defender;
+  }
+
+  /** Two defenders trade men. The only way a matchup changes during a possession. */
+  switchMen(a: Player, b: Player): void {
+    switchMen(this.coverage, a, b);
+    for (const p of [a, b]) {
+      const seat = this.seats.get(p.id)!;
+      seat.defender = this.input.defPlayers.find((d) => d.id === this.coverage.get(p.id))!;
+      seat.values = [];
+    }
+    for (const seat of this.seats.values()) seat.helpers = undefined;
+  }
+
+  /** Who could step in against this player. */
+  helpers(p: Player): Helper[] {
+    const seat = this.seats.get(p.id)!;
+    return seat.helpers ??= possibleHelpers(this, p);
+  }
+
+  /** The one most likely to step in, for planning. */
+  likelyHelper(p: Player): Helper | undefined {
+    return this.helpers(p).reduce<Helper | undefined>((best, h) => (best && best.weight >= h.weight ? best : h), undefined);
   }
 
   fatigue(p: Player): number {
@@ -184,42 +238,59 @@ export class Court {
     return odds;
   }
 
-  shotContext(p: Player, advantage: Advantage, passed: boolean, shotClock: number): ShotContext {
+  /** Who contests this shot. */
+  contester(p: Player, shot: Shot): Player {
+    return shot.help?.kind === 'help' ? shot.help.defender : this.defenderOf(p);
+  }
+
+  shotContext(p: Player, shot: Shot): ShotContext {
     const { pressure, offMomentum, coastMod } = this.input;
     const spacing = this.spacing(p);
-    // A look handed over by a pass is only clean on a spaced floor.
-    const spacingFactor = passed
-      ? Math.max(SPACING_ADVANTAGE_MIN, Math.min(SPACING_ADVANTAGE_MAX, 1 + SPACING_ADVANTAGE_COEF * spacing))
-      : 1;
+    const defender = this.contester(p, shot);
+    const how: Contester = shot.help === undefined ? 'own' : shot.help.kind === 'help' ? 'helper' : 'doubled';
+    const pressureBonus = pressure.contestBonus - SPACING_OPENNESS_COEF * spacing;
     return {
-      pressureBonus: pressure.contestBonus - SPACING_OPENNESS_COEF * spacing,
+      pressureBonus,
       foulMult: pressure.foulMult,
       momentum: offMomentum,
-      advantageBonus: TOUCH_ADVANTAGE_SHOT_BONUS[advantage] * spacingFactor,
-      rushPenalty: shotClock < SHOT_CLOCK_PRESSURE_THRESHOLD ? SHOT_CLOCK_RUSH_PENALTY : 0,
+      contestOdds: contestOdds({
+        offDribble: DRIBBLE_ACTIONS.includes(shot.look.action),
+        advantage: shot.advantage,
+        // A look handed over by a pass is only clean on a spaced floor.
+        spacingFactor: shot.passed
+          ? Math.max(SPACING_ADVANTAGE_MIN, Math.min(SPACING_ADVANTAGE_MAX, 1 + SPACING_ADVANTAGE_COEF * spacing)) : 1,
+        contester: how,
+        shotClock: shot.shotClock,
+        skill: ((this.rating(defender, 'defensiveIQ') + this.rating(defender, 'athleticism')) / 2 - 40) / 40,
+        pressureBonus,
+      }),
+      rushPenalty: shot.shotClock < SHOT_CLOCK_PRESSURE_THRESHOLD ? SHOT_CLOCK_RUSH_PENALTY : 0,
       effortMod: coastMod,
     };
   }
 
-  /** Expected points of a shot from this look, over the zones it can come from. */
-  shotValue(p: Player, look: ShotLook, advantage: Advantage, passed: boolean, shotClock: number): number {
+  /** Expected points of a shot, over the zones it can come from. */
+  shotValue(p: Player, shot: Shot): number {
     const seat = this.seats.get(p.id)!;
-    const rushed = shotClock < SHOT_CLOCK_PRESSURE_THRESHOLD;
-    const key = ((look.index * 3 + ADVANTAGE_INDEX[advantage]) * 2 + (passed ? 1 : 0)) * 2 + (rushed ? 1 : 0);
-    return seat.values[key] ??= this.workOutShot(p, look, seat, this.shotContext(p, advantage, passed, shotClock));
+    // 0 for their own defender, 1-5 for a helper by lineup place, 6 for a double.
+    const who = shot.help === undefined ? 0 : shot.help.kind === 'double' ? 6 : 1 + this.input.defPlayers.indexOf(shot.help.defender);
+    const key = (((shot.look.index * 3 + ADVANTAGE_INDEX[shot.advantage]) * 2 + (shot.passed ? 1 : 0)) * 3 + lateStage(shot.shotClock)) * 7 + who;
+    return seat.values[key] ??= this.workOutShot(p, shot);
   }
 
-  private workOutShot(p: Player, look: ShotLook, seat: Seat, context: ShotContext): number {
-    const { zones, weights } = this.zones(p, look);
+  private workOutShot(p: Player, shot: Shot): number {
+    const { zones, weights } = this.zones(p, shot.look);
+    const context = this.shotContext(p, shot);
+    const defender = this.contester(p, shot);
     const fatigue = this.fatigue(p);
-    const defenderFatigue = this.fatigue(seat.defender);
+    const defenderFatigue = this.fatigue(defender);
     const secondChance = BASE_OFFENSIVE_REBOUND_RATE * continueValue(14);
     let total = 0;
     let value = 0;
     for (let i = 0; i < zones.length; i++) {
       total += weights[i];
       value += weights[i] * expectedShotPoints(
-        p, fatigue, seat.defender, defenderFatigue, zones[i], look.action, this.form(p), context, secondChance);
+        p, fatigue, defender, defenderFatigue, zones[i], shot.look.action, this.form(p), context, secondChance);
     }
     return value / total;
   }
