@@ -874,8 +874,8 @@ export const TOUCH_PUTBACK_SECONDS = [0.3, 0.9] as const;
 // number. Sane range 1-60, on the scale of TOUCH_BASE_WEIGHT.
 export const TOUCH_PUTBACK_WEIGHT = 34;
 // How much more the rebounder looks to kick it out while the defense is still
-// collapsed. [design] Set so that about a quarter of quick second shots are
-// threes ([measured] 23%). Sane range 1-20.
+// collapsed. [design] The aim is that about a quarter of quick second shots are
+// threes ([measured] 23%); going back up more often left 13%. Sane range 1-20.
 export const TOUCH_SCRAMBLE_PASS_MULT = 12;
 // Openness for a putback: bodies all around the rim, whoever is guarding the
 // rebounder. [design] Sane range -4 to 0; [measured] such shots go in 57%.

@@ -329,6 +329,129 @@ and must come down in S4.7.
   Dončić.
 - Team fouls carry from the fourth quarter into overtime. This was so before S4.4.
 
+### S4.5a rebounds, second chances and fast breaks (`touch-engine` branch only)
+
+One contest among the ten players decides who gets a rebound and which team does. Missed last free
+throws are live, loose-ball fouls happen in the scramble, rebounders go straight back up or kick it out,
+and fast breaks are played touch by touch until they score, fail or become a half-court possession.
+**The profile still fails on this branch, as planned, until S4.7.**
+
+Gate, bands fixed before tuning. Seven tuning rounds on seed 2026, then the other three once with no change:
+
+| Measure, per team-game unless noted | NBA | Accept | 2026 | 7 | 42 | 123 |
+|---|---:|---|---:|---:|---:|---:|
+| Offensive rebounds | 11.0 | 10–12 | 10.73 | 10.60 | 10.65 | 10.77 |
+| Defensive rebounds | 32.8 | 31.3–34.3 | 32.42 | 32.61 | 32.59 | 32.52 |
+| Offense's share of live rebounds, missed field goals, % | 29.1 | 27–31 | 29.07 | 28.67 | 28.85 | 28.99 |
+| – from 0–3 ft, % | 37.6 | 33–42 | 37.78 | 37.26 | 38.31 | 38.53 |
+| – from three, % | 25.3 | 23–28 | 24.81 | 24.60 | 24.32 | 24.64 |
+| – blocked, % | 41.1 | 36–46 | 40.40 | 39.80 | 40.06 | 40.35 |
+| Offensive rebounds per 36, top 15 | 4.84 | 4.2–5.5 | 5.07 | 4.93 | 4.95 | 5.09 |
+| Defensive rebounds per 36, point guards | 3.77 | 3.2–4.4 | 3.43 | 3.47 | 3.46 | 3.40 |
+| Defensive rebounds per 36, centers | 8.00 | 7.3–8.8 | 7.48 | 7.54 | 7.58 | 7.69 |
+| Rebounder's own shot within 3 s | 4.70 | 3.9–5.5 | 4.49 | 4.38 | 4.41 | 4.44 |
+| Loose-ball fouls | 1.24 | 0.9–1.6 | 1.11 | 1.08 | 1.09 | 1.09 |
+| Transition points per play | 1.14 | 1.05–1.23 | 1.14 | 1.13 | 1.13 | 1.13 |
+| Transition plays lost to turnovers, % | 11.8 | 9.5–14.5 | 11.07 | 11.39 | 11.24 | 11.61 |
+| Shots within 4 s of a steal | 2.14 | 1.5–2.8 | 2.54 | 2.51 | 2.54 | 2.58 |
+| Shots within 7 s of a defensive rebound | 10.3 | 9–11.8 | 11.18 | 11.26 | 11.30 | 11.12 |
+| Transition share of plays, % | 19.7 | 17–22 | 21.47 | 21.56 | 21.58 | 21.55 |
+| Front-court touches, whole game | 212.12 | 200–224 | 222.55 | 222.91 | 223.00 | 222.88 |
+
+The S4.3 and S4.4 rows, bands unchanged:
+
+| Measure, per team-game unless noted | Accept | 2026 | 7 | 42 | 123 |
+|---|---|---:|---:|---:|---:|
+| Passes per half-court possession, before a rebound | 2.1–2.5 | 2.29 | 2.30 | 2.30 | 2.30 |
+| Half-court possessions with no pass, % | 9–18 | 15.67 | 15.78 | 15.64 | 15.71 |
+| Half-court passes | 160–189 | 176.91 | 177.50 | 177.30 | 177.65 |
+| Front-court touches outside transition | 187–211 | 189.12 | 189.68 | 189.53 | 189.90 |
+| Possessions | 99–105 | 104.31 | 104.44 | 104.39 | 104.34 |
+| Turnovers | 13.1–15.1 | 13.33 | 13.41 | 13.34 | 13.45 |
+| Steals | 7.4–8.6 | 7.71 | 7.79 | 7.71 | 7.79 |
+| Half-court steals that come off a pass, % | 55–69 | 64.55 | 65.88 | 65.06 | 65.53 |
+| Steals per 36, top 15 | 1.95–2.75 | 2.27 | 2.27 | 2.27 | 2.32 |
+| Team steal leader's share, % | 0–20 | 18.68 | 18.66 | 18.39 | 18.14 |
+| Blocks | 4.5–5.5 | 5.22 | 5.20 | 5.24 | 5.21 |
+| Blocks per 36, top 15 | 2.1–3 | 2.86 | 2.82 | 2.88 | 2.73 |
+| Same-player block correlation | 0.7–1 | 0.90 | 0.89 | 0.89 | 0.88 |
+| And-one rate per made shot, % | 4.6–6.6 | 5.46 | 5.43 | 5.52 | 5.68 |
+| Free-throw attempts | 20.3–24.3 | 23.77 | 23.90 | 24.02 | 23.95 |
+| Open share of threes, half court, % | 44–55 | 46.16 | 46.30 | 45.98 | 46.44 |
+| Open share of twos, half court, % | 4–11 | 5.57 | 5.70 | 5.66 | 5.60 |
+| Effective shooting under 4 seconds, % | 41–46 | 44.95 | 44.63 | 44.93 | 44.61 |
+
+**Where the points came from.** Full seasons on seed 2026, after each part:
+
+| After | Points | Attempts |
+|---|---:|---:|
+| S4.4 | 121.7 | 90.0 |
+| Rebounds, live free throws, loose-ball fouls | 123.7 | 91.6 |
+| Putbacks and kick-outs | 125.1 | 93.2 |
+| Fast breaks touch by touch | 125.3 | 92.7 |
+| Fast-break rate | 130.4 | 95.3 |
+| Tuning | 123.8 | 91.2 |
+
+**The fast-break rate stopped the work once.** `TRANSITION_ELIGIBLE_RATE` was measured once, 0.33 to
+0.247, which makes transition the same share of plays as the lineups' average `transitionFreq` (19.7%).
+It moved three figures in `docs/S3_LINEUP_VALIDATION.md` by 0.0001, so `--check` failed. The maintainer
+chose to keep the rate and regenerate the report (2026-12-29). The same rate took points (130.4) and
+attempts (+5.3) past the unit's limits of 130 and +4; slower breaks brought both back inside.
+
+| Round | What changed | What moved |
+|---|---|---|
+| 1 | slower pushes, fewer passes on a break | turnovers on a break in band; pace hardly moved |
+| 2 | a pass thrown ahead takes the time a runner needs; more half-court passing | pace, points and attempts inside |
+| 3 | fewer passes and stops on a break, more putbacks, riskier passes | touches 240 to 224; quick shots back up |
+| 4 | longer pushes, holds and breaks, more strips, fewer blocks | the S4.5a rows all pass |
+| 5 | more passing, less reward for elite shot blockers | two rows left |
+| 6 | the same again, slower pushes after steals | every row passes |
+| 7 | a little more passing | margin on half-court touches; assists up slightly |
+
+| Check | Result |
+|---|---|
+| profile stdout (branch only) | FAIL, 23 of 32 out (19 before); SHA-256 `72b3cd9a41837f3db99e5542ef1e8336026c032494382a55462fed0e03d1958c` |
+| calibrate stdout (branch only) | exit 0; engine row 120.9 to 123.7 points; SHA-256 `f476f369096ede94ab842954950a0b639df6843fe229e6dd868a8638fb1b6b5e` |
+| `test-touch-loop.ts` (twelve rules added in `scripts/live-ball-checks.ts`; its parts run side by side) | PASS in about 35 s; fails as it should when a rebound goes to the wrong team, a made free throw is rebounded or a missed one is not, players change before a loose-ball foul, a sixth foul leaves the fouler in, a second chance rolls for another break, and a trade of men outlives the possession or comes from nowhere |
+| `test-event-stream.ts` (rules 14 and 15 added; assists on a break lose their exception) | PASS |
+| `test-spacing-ab.ts` | PASS, +9.0 rim and +2.1 TS |
+| typecheck, determinism, defense A/B, coasting, foul-out, forced exits, season, monotonic, injuries, saves, migration, S3.b1 and S3.b2 harnesses, target, lineup and league `--check` | PASS |
+| `npm run lint` | 0 errors and 83 warnings, as before |
+| `test-playoffs.ts` | fails the one check that it fails on `main` |
+| `test-s2c1-r.ts` | still fails. New: its play-type band (6 points) is out, at about 11. It counts the labels on events: breaks now happen more often, putbacks have a label of their own, and plays after a stalled break are labelled by the new table. The selector still picks half-court sets close to its targets. S4.5b finishes the labels and owns this |
+| `docs/TOUCH_TARGETS.md` | S4.5 reference rows added, no value, tier or tolerance changed; SHA-256 `c074584561dd004e901eaa80805e3b817bc8c9a61b327cb15c748983d43823e6` |
+| `docs/S3_LINEUP_VALIDATION.md` | regenerated; SHA-256 `9eb34b20265e5d5cc8c896442fc2bb6033b253701dfd9ee3b934ae97f0a3d5e9` |
+| Time per game | 38.6 ms (19.4 before on the same machine, budget 50) |
+| Starters' minutes | 28.1 to 27.9, from fewer dead balls (55.8 to 52.2 a game) |
+
+Profile misses and who owns them. Three-point attempts, rebounds, steals, blocks, free-throw percentage,
+corner threes and average margin are in band.
+
+| Measure | Target | Before | Now | Owner |
+|---|---:|---:|---:|---|
+| Pace / attempts | 102.0 / 89.1 | 102.6 / 90.0 | 104.3 / 91.2 | S4.7 |
+| Points / points per possession | 114.5 / 1.123 | 121.7 / 1.186 | 123.8 / 1.187 | S4.7 |
+| FG% | 47.1% | 49.2% | 50.2% | S4.7 |
+| FG% at the rim / short midrange / long midrange | 66.6 / 44.1 / 41.3% | 74.1 / 48.6 / 44.6% | 71.8 / 48.2 / 44.3% | S4.7 |
+| 3P% (above the break, deep) | 36.2% | 38.6% | 38.0% | S4.7 |
+| Free-throw attempts | 22.3 | 22.3 | 23.8 | S4.7 |
+| Rim share / mid share / three share | 28.7 / 30.4 / 40.9% | 20.9 / 34.0 / 45.1% | 26.2 / 34.8 / 39.0% | S4.5b |
+| Shares of long midrange, corner, above the break and deep | 7.3 / 10.6 / 23.3 / 7.0% | 5.7 / 14.6 / 23.7 / 6.8% | 4.9 / 12.0 / 21.4 / 5.6% | S4.5b |
+| Assists | 26.7 | 28.4 | 24.7 | S4.5b, S4.7 |
+| Turnovers | 14.1 | 14.0 | 13.3 | S4.5b (illegal screens), S4.7 |
+
+**Known weak spots, not caught by the gate:**
+
+- Shots within 3 seconds of an offensive rebound go in 59.7% of the time against 53.8%, and 13% of them are
+  threes against 23%. The first follows the rim percentage (S4.7); the second needs players placed
+  around the floor (S4.5b).
+- Breaks after a rebound start too slowly: 1.0 shots come within 4 seconds against 4.0, though 11.2 within 7
+  seconds is close to 10.3.
+- Transition is 21.5% of plays, not the 19.7% the rate was set for, because tuning made more breaks finish.
+- Fewer drives (38.9 against 47.8) and fewer assists for the best passers than before S4.5a (S4.5b, S4.6).
+- 25% of shots still come with under 7 seconds left, against 18% (S4.7).
+- A guard who wins a long rebound can still tip it in, because every rebounder starts in the paint (S4.5b).
+
 ### F2 playoffs acceptance repair (accepted and merged)
 
 `694886f` merged the initial F2 implementation but it was not accepted. Repair commit
@@ -701,7 +824,7 @@ source and the runs above.
 
 | Track | Verified state | Next unit |
 |---|---|---|
-| **S — Simulation & data** | S1 accepted. S2a–S2c2 done, and **S2d landed (2026-07-14)**: the NBA-derived pool/selector/diets are the sole production path (legacy BDL ingest, seed-test, candidate seams, and the shaded/`_REAL` dual table all retired); baselines re-derived (`calibrate-spacing` now also derives versatility); the coupled retune re-passed the profile **32/32** on the activated pool; the promotion manifest + activation-context gate anchor every gated run; the predeclared 6.00 pp selector band held on all three seeds (4.28–4.55 pp — the earlier seed-7 failure was resolved by the selector/pass-rate retune, no band change); the spacing baseline is derived with the shared production finisher-selection weight (`primaryPlayerWeight`), and the builder harness asserts spreads against the frozen `S2B_TARGET_SDS` contract, never the mutable live pool. **S3.a was accepted 2026-07-15**, **S3.b1 was accepted 2026-07-18**, and **partial S3.b2 was accepted 2026-07-21** with generated rim/short/shared-3PT weights, the perimeter-only long-midrange legacy fallback, and activated-pool profile PASS 32/32. **S3.c1 ran as a read-only feasibility gate and resolved to a deferred disposition 2026-08-04**: grouped 2PT/3PT conditioning is identified but no realized-rate region satisfies the FTA and FGA bands simultaneously. **Checkpoint A closed Stage 3 on 2026-12-24**, and the maintainer chose the S4 touch-by-touch rebuild. | **S4.4 — defense**, on the `touch-engine` branch, after the maintainer reviews S4.3's sample games (`docs/TOUCH_ENGINE_PLAN.md`). |
+| **S — Simulation & data** | S1 accepted. S2a–S2c2 done, and **S2d landed (2026-07-14)**: the NBA-derived pool/selector/diets are the sole production path (legacy BDL ingest, seed-test, candidate seams, and the shaded/`_REAL` dual table all retired); baselines re-derived (`calibrate-spacing` now also derives versatility); the coupled retune re-passed the profile **32/32** on the activated pool; the promotion manifest + activation-context gate anchor every gated run; the predeclared 6.00 pp selector band held on all three seeds (4.28–4.55 pp — the earlier seed-7 failure was resolved by the selector/pass-rate retune, no band change); the spacing baseline is derived with the shared production finisher-selection weight (`primaryPlayerWeight`), and the builder harness asserts spreads against the frozen `S2B_TARGET_SDS` contract, never the mutable live pool. **S3.a was accepted 2026-07-15**, **S3.b1 was accepted 2026-07-18**, and **partial S3.b2 was accepted 2026-07-21** with generated rim/short/shared-3PT weights, the perimeter-only long-midrange legacy fallback, and activated-pool profile PASS 32/32. **S3.c1 ran as a read-only feasibility gate and resolved to a deferred disposition 2026-08-04**: grouped 2PT/3PT conditioning is identified but no realized-rate region satisfies the FTA and FGA bands simultaneously. **Checkpoint A closed Stage 3 on 2026-12-24**, and the maintainer chose the S4 touch-by-touch rebuild. | **S4.5b — half-court plays**, on the `touch-engine` branch, after the maintainer reviews S4.5a's sample games (`docs/TOUCH_ENGINE_PLAN.md`). |
 | **F — Franchise** | F1 done; **F2 accepted and merged** (`33e4926` via `c8e4b46`; schema v8, ledger-derived deterministic playoffs/champion, migration/save/playoff harnesses green). | **F3 — multi-season seam**, paused until the S4.8 cutover; F4 → F5 follow in order. |
 | **T — Transactions** | Phases 1–5b implemented; Phase 5b harness green today. `evaluateTradeForCpu` remains the documented accept-all stub. | **T-5c** is the next transaction unit but is **hard-gated on S2d + F2 + F3 + F4c + F5** — not startable yet. |
 | **U — Presentation** | App shell plus the F2 bracket/champion view: menu, league, roster, season standings/leaders/playoffs, player detail, single-game sim; API routes for players/teams/season/sim/saves. No transaction UI or offseason flow. | U1 is pinned to T-7. Read-only UI items (box-score viewer, leaders) may slot anytime per ROADMAP §7. |
@@ -709,8 +832,8 @@ source and the runs above.
 
 ## Gates and blockers
 
-- **S4 is the only active track.** S4.4 is merged into `touch-engine`, and **S4.5a is the next unit**, then
-  S4.5b (`docs/prompts/`). Each needs the maintainer's approval of its prompt before it runs. F3 and everything after it are paused until the S4.8
+- **S4 is the only active track.** S4.5a is done on its branch, and **S4.5b is the next unit** once the
+  maintainer has reviewed S4.5a (`docs/prompts/`). Each needs the maintainer's approval of its prompt before it runs. F3 and everything after it are paused until the S4.8
   cutover (maintainer decision, 2026-12-24).
 - **Stage 3 is closed.** No S3.c2/c3/d/e/f item may be built on its own; S3.g stays dormant.
 - **The four approved `AGENTS.md` exceptions apply only to S4 work**, as listed in
