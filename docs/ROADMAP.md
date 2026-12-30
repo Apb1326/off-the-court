@@ -469,7 +469,7 @@ S3 is complete only when S3.a and every authorized mechanics unit have landed se
 
 **Contract:** `docs/TOUCH_ENGINE_PLAN.md` holds the design, the four approved `AGENTS.md` exceptions, the targets, the phase gates and the stop conditions. This section owns only the sequence:
 
-S4.0 roadmap reset → S4.1 targets → S4.2 event stream → S4.3 core touch loop → S4.4 defense → S4.5 full playbook → S4.6 team effects → S4.7 calibration → S4.8 cutover.
+S4.0 roadmap reset → S4.1 targets → S4.2 event stream → S4.3 core touch loop → S4.4 defense → S4.5a rebounds and transition → S4.5b half-court plays → S4.6 team effects → S4.7 calibration → S4.8 cutover.
 
 - S4.0–S4.2 land on `main`. S4.3–S4.7 land on one long-lived `touch-engine` branch, because `AGENTS.md` forbids a runtime engine switch. The existing engine stays the only production path until S4.8.
 - No other engine unit runs during S4, and F3 onward waits for the cutover.
