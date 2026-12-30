@@ -81,10 +81,11 @@ Each touch draws a fixed set of rolls in a fixed order. A change inside one poss
 
 Notes for later phases:
 
-- **All phases:** `scripts/test-event-stream.ts` holds the event contract and `scripts/test-touch-loop.ts` the loop's. Pass times in transition are still counted back from the shot until S4.5.
+- **All phases:** `scripts/test-event-stream.ts` holds the event contract and `scripts/test-touch-loop.ts` the loop's. Pass times in transition are still counted back from the shot until S4.5a.
 - **S4.4 (done):** the gate and its results are in `docs/PROJECT_STATUS.md`. `contestOdds` in `src/engine/touch/openness.ts` is the only place openness is decided.
 - **Touch definition, corrected in S4.3:** a front-court touch *begins* in the front court. A player who carries the ball over half court has one touch, and it began in the back court. Counting it that way matches the NBA's own per-player numbers (correlation 0.96, against none for the old reading).
-- **S4.5:** front-court touches include transition, so the 212.12 target cannot be judged until transition has touches. The half court alone is planned at 199 touches and 171 passes per team-game.
+- **S4.5 is two units**, split on 2026-12-29 so that rebounds and fast breaks are reviewed before screens go on top. The table of what counts as a play is in the S4.5a prompt and holds for both.
+- **S4.5a:** front-court touches include transition, so the 212.12 target cannot be judged until transition has touches. The half court alone is planned at 199 touches and 171 passes per team-game.
 - Short-midrange shots carry a jumper or paint label (`shotStyle`). The 10-foot line that defines pull-ups and catch-and-shoot cuts through that zone; 31% of its attempts are from 10 feet or more.
 - **Openness bands, fixed before S4.4 was tuned:** open is 6+ feet, lightly contested 4–6, contested 2–4, heavily contested 0–2.
 - **S4.6:** good teams do not separate enough. In 2,610 S4.4 games (every pair of teams, three times on each home court), the top five beat the bottom five 77% of the time, by 11.3 points on average. In 2023-24 to 2025-26 it was 86% to 96%, by about 16. The cause has not been traced. Fix it through the players, never with a score-based or team-strength bonus.
@@ -95,16 +96,16 @@ Notes for later phases:
 | Stand-in today | Replaced by |
 |---|---|
 | Too many shots still come with under 7 seconds left (S4.4 made them as hard as real ones, which removed only part of it) | S4.7 |
-| The set label only nudges the primary player's first decision; a post-up or cut starts with a catch in the paint | S4.5 |
-| A teammate can catch in the paint behind a beaten defender (`TOUCH_PAINT_CATCH_MULT`) in place of real cuts and rolls | S4.5 |
-| Transition keeps the old chain: no touches, no catch times, and its old double-team code | S4.5 |
+| The set label only nudges the primary player's first decision; a post-up or cut starts with a catch in the paint | S4.5b |
+| A teammate can catch in the paint behind a beaten defender (`TOUCH_PAINT_CATCH_MULT`) in place of real cuts and rolls | S4.5b |
+| Transition keeps the old chain: no touches, no catch times, and its old double-team code | S4.5a |
 | Usage scales shooting and receiving by its raw ratio to the five on the floor, which spreads attempts too far | S4.6 |
 | Teams do not hold for the last shot of a period | S4.6 |
-| Charges stand in for illegal screens too, so drivers commit more offensive fouls than real ones do | S4.5 |
-| Fouls away from a shot include the volume of loose-ball fouls, which belong to rebounds | S4.5 |
-| A catch in the paint draws help on the same terms as a drive, in place of post-ups and rolls | S4.5 |
-| Transition keeps its own turnover and up-front foul rates; only who gets the credit changed in S4.4 | S4.5 |
-| Defenders trade men only after help; nothing makes an offense seek a switch, and no team switches more than another by choice | S4.5 (screens), S4.6 (hunting) |
+| Charges stand in for illegal screens too, so drivers commit more offensive fouls than real ones do | S4.5b |
+| Fouls away from a shot include the volume of loose-ball fouls, which belong to rebounds | S4.5a |
+| A catch in the paint draws help on the same terms as a drive, in place of post-ups and rolls | S4.5b |
+| Transition keeps its own turnover and up-front foul rates; only who gets the credit changed in S4.4 | S4.5a |
+| Defenders trade men only after help; nothing makes an offense seek a switch, and no team switches more than another by choice | S4.5b (screens), S4.6 (hunting) |
 
 **Assist rule.** Credit the last passer when the shooter releases within **2.5 seconds** of the catch, with no separate dribble limit. In the 2015-16 data, on makes where a pass to the shooter was detected, this leaves out 6.6% of assisted makes and includes 11.4% of unassisted ones, and the two errors cancel (63.7% credited against 63.8%). About one credit in ten goes to a wrong passer or an unassisted make. That balance is not proven for makes with no detected pass, so the existing assist target judges the total. Do not retune the cutoff to hit it.
 
@@ -121,7 +122,8 @@ One prompt and one pull request each. A phase starts only after the previous gat
 | **S4.2** Event stream | Game loop consumes many events per possession; today's passes appear in play-by-play | Scores and box scores identical to today; no added fatigue; confirm saves hold no play-by-play |
 | **S4.3** Core touch loop | Hold, drive, pass, shoot, standing matchups, running clock, per-possession streams, half court only | Deterministic; touches, passes and pace near target; maintainer review of sample games |
 | **S4.4** Defense | Strips, stolen passes, help, rotations, double-teams, blocks, fouls | Turnovers, steals and blocks land on the right players; and-one rate falls toward its reference |
-| **S4.5** Full playbook | Screens, post-ups, handoffs, cuts, transition, rebounds, putbacks | Play-type mix and offensive/defensive rebound split near target |
+| **S4.5a** Rebounds and transition | Rebounds, live free throws, loose-ball fouls, putbacks, fast breaks touch by touch | Offensive/defensive rebound split, second chances and transition near target; maintainer review |
+| **S4.5b** Half-court plays | Screens, handoffs, post-ups, cuts | Play-type mix, pull-ups and offensive fouls near target |
 | **S4.6** Team effects | Usage, spacing, weak-link hunting, fatigue, late-game tactics | Spacing and defense A/B pass; `validate-lineups --check` does not regress; the best teams beat the worst about as often as real ones do |
 | **S4.7** Calibration | Tuning across the whole engine | 32/32 on seed 2026 and three other predeclared seeds; new ENFORCED targets pass |
 | **S4.8** Cutover | New engine on `main`, old one deleted, docs updated, play-by-play viewer | Every script green on `main`; maintainer reads five games and signs off |

@@ -307,9 +307,9 @@ turnovers and average margin are in band.
 | Points per possession | 1.123 | 1.143 | 1.186 | S4.7 |
 | FG% | 47.1% | 47.6% | 49.2% | S4.7 |
 | FG% at the rim / short midrange / long midrange | 66.6 / 44.1 / 41.3% | 67.5 / 45.9 / 44.8% | 74.1 / 48.6 / 44.6% | S4.7 |
-| 3P% / attempts | 36.2% / 36.6 | 38.6% / 38.2 | 38.6% / 40.6 | S4.5 (shot mix), S4.7 |
-| Rim share / mid share / three share | 28.7 / 30.4 / 40.9% | 22.1 / 36.0 / 41.9% | 20.9 / 34.0 / 45.1% | S4.5 |
-| Assists | 26.7 | 27.0 | 28.4 | S4.5, S4.7 |
+| 3P% / attempts | 36.2% / 36.6 | 38.6% / 38.2 | 38.6% / 40.6 | S4.5a and S4.5b (shot mix), S4.7 |
+| Rim share / mid share / three share | 28.7 / 30.4 / 40.9% | 22.1 / 36.0 / 41.9% | 20.9 / 34.0 / 45.1% | S4.5a, S4.5b |
+| Assists | 26.7 | 27.0 | 28.4 | S4.5a, S4.5b, S4.7 |
 
 **Why FG% rose.** A fouled miss is not an attempt, and there
 are now far more of them (7.6 fouled missed twos per team-game, NBA 7.3) and fewer and-ones. That lifts
@@ -324,7 +324,7 @@ and must come down in S4.7.
   right at the open end and too tight at the other.
 - 25% of shots come with under 7 seconds left, against 18% (31% before).
 - 6.9 fouls per team-game away from a shot, against 5.8 plus 1.2 loose-ball fouls.
-- 9.9 pull-ups and 44.9 drives per team-game against 22.3 and 47.8 (S4.5).
+- 9.9 pull-ups and 44.9 drives per team-game against 22.3 and 47.8 (S4.5b).
 - Only guards are protected from centers, so a center can still guard a big wing such as
   Dončić.
 - Team fouls carry from the fourth quarter into overtime. This was so before S4.4.
@@ -709,7 +709,8 @@ source and the runs above.
 
 ## Gates and blockers
 
-- **S4 is the only active track.** F3 and everything after it are paused until the S4.8
+- **S4 is the only active track.** S4.4 is merged into `touch-engine`, and **S4.5a is the next unit**, then
+  S4.5b (`docs/prompts/`). Each needs the maintainer's approval of its prompt before it runs. F3 and everything after it are paused until the S4.8
   cutover (maintainer decision, 2026-12-24).
 - **Stage 3 is closed.** No S3.c2/c3/d/e/f item may be built on its own; S3.g stays dormant.
 - **The four approved `AGENTS.md` exceptions apply only to S4 work**, as listed in
