@@ -89,24 +89,18 @@ export function getDefenderModifier(
 
 export const CONTEST_LEVELS: readonly ContestLevel[] = ['open', 'lightly_contested', 'contested', 'heavily_contested'];
 
-/** Cumulative percent cutoffs for the first three contest levels; the rest is heavily contested. */
-function contestCutoffs(defender: Player, defenderFatigue: number, pressureBonus: number): readonly [number, number, number] {
-  const defIQ = getEffectiveRating(defender.ratings.defensiveIQ, defenderFatigue);
-  const athleticism = getEffectiveRating(defender.ratings.athleticism, defenderFatigue);
-  // Team defensive pressure makes contests tougher (or softer) on every shot.
-  const contestSkill = (defIQ + athleticism) / 2 + pressureBonus * 100;
-  if (contestSkill > 60) return [10, 30, 70];
-  if (contestSkill > 40) return [20, 50, 80];
-  return [30, 60, 85];
-}
-
 export function determineContestLevel(
   defender: Player,
   defenderFatigue: number,
   rng: SeededRNG,
   pressureBonus: number = 0,
 ): ContestLevel {
-  const cutoffs = contestCutoffs(defender, defenderFatigue, pressureBonus);
+  const defIQ = getEffectiveRating(defender.ratings.defensiveIQ, defenderFatigue);
+  const athleticism = getEffectiveRating(defender.ratings.athleticism, defenderFatigue);
+  // Team defensive pressure makes contests tougher (or softer) on every shot.
+  const contestSkill = (defIQ + athleticism) / 2 + pressureBonus * 100;
+  // Cumulative percent for the first three levels; the rest is heavily contested.
+  const cutoffs = contestSkill > 60 ? [10, 30, 70] : contestSkill > 40 ? [20, 50, 80] : [30, 60, 85];
   const roll = rng.next() * 100;
   const level = cutoffs.findIndex((c) => roll < c);
   return CONTEST_LEVELS[level === -1 ? 3 : level];
@@ -124,21 +118,10 @@ export interface ShotResult {
 export interface ShotContext {
   /** Team defensive pressure toughening contests (from defensivePressure). */
   pressureBonus?: number;
-  /** The shooter is being double-teamed — extra contest, lower make. */
-  doubleTeamed?: boolean;
   /** Live momentum swing for the shooting team (small, +/-). */
   momentum?: number;
   /** Multiplier on shooting-foul rate from defensive aggressiveness. */
   foulMult?: number;
-  /**
-   * Shot-quality bonus from a possession that developed and CASHED an advantage
-   * (a kick-out off a double-team, a drive-and-kick off a collapsed defense).
-   * Additive to make probability, already capped by the chain. On perimeter
-   * shots it is scaled by the finisher's own shooting so an "open" look only
-   * helps a shooter who can punish it — an open three for a non-shooter is not a
-   * good shot.
-   */
-  advantageBonus?: number;
   /**
    * Late-shot-clock rush: the shot is forced under the shot-clock pressure
    * threshold (the alternative is a violation), so it is a worse look. Additive,
@@ -153,10 +136,10 @@ export interface ShotContext {
    */
   effortMod?: number;
   /**
-   * Half-court touches only: the odds of each contest level, open first, worked
-   * out from the play (touch/openness.ts). Blocks and fouls then follow from how
-   * close the defender got. Unset in transition, where the level is rolled from
-   * the defender's ratings alone until S4.5.
+   * The odds of each contest level, open first, worked out from the play
+   * (touch/openness.ts). Blocks and fouls then follow from how close the defender
+   * got. The engine always sets it. Without it the level is rolled from the
+   * defender's ratings alone, which only scripts still use.
    */
   contestOdds?: Record<ShotFamily, readonly number[]>;
 }
@@ -187,19 +170,7 @@ function makeProbability(
   // Threes swing more than twos (streaky shooting), interior is steadiest.
   const formScale = zone === 'rim' ? 0.5 : POINTS_BY_ZONE[zone] === 3 ? 1.3 : 1.0;
   const formMod = shooterForm * formScale;
-  // A double-team meaningfully lowers shot quality; momentum nudges it.
-  const doubleMod = ctx.doubleTeamed ? -0.08 : 0;
   const momentumMod = (ctx.momentum ?? 0) * formScale;
-  // Advantage cashed by ball movement. On a three the "open" value is gated on
-  // the finisher's outside shooting (an open look only helps a shooter who can
-  // punish it); twos take it closer to full since a collapsed defense yields a
-  // genuine layup/short look for anyone.
-  const advRaw = ctx.advantageBonus ?? 0;
-  const isThree = POINTS_BY_ZONE[zone] === 3;
-  const advScale = isThree
-    ? 0.35 + 0.65 * (getEffectiveRating(getShooterRating(shooter, zone), shooterFatigue) / 80)
-    : 1.0;
-  const advantageMod = advRaw * advScale;
   // Forced shot under the shot-clock floor.
   const rushMod = ctx.rushPenalty ?? 0;
   // Effort/coasting game-state response (see ShotContext.effortMod).
@@ -207,7 +178,7 @@ function makeProbability(
 
   return Math.max(0.05, Math.min(0.95,
     basePct + shooterMod + defenderMod + fatigueMod + playTypeMod + contestMod +
-    formMod + doubleMod + momentumMod + advantageMod + rushMod + effortMod
+    formMod + momentumMod + rushMod + effortMod
   ));
 }
 
@@ -284,16 +255,12 @@ export function expectedShotPoints(
   zone: ShotZone,
   playType: PlayType,
   shooterForm: number,
-  ctx: ShotContext,
+  ctx: ShotContext & Required<Pick<ShotContext, 'contestOdds'>>,
   secondChance: { miss: number; block: number },
 ): number {
   const ft = freeThrowProbability(shooter, shooterFatigue);
   const worth = POINTS_BY_ZONE[zone];
-  let odds = ctx.contestOdds?.[familyOf(zone)];
-  if (!odds) {
-    const [open, light, contested] = contestCutoffs(defender, defenderFatigue, ctx.pressureBonus ?? 0).map((c) => c / 100);
-    odds = [open, light - open, contested - light, 1 - contested];
-  }
+  const odds = ctx.contestOdds[familyOf(zone)];
   let value = 0;
   for (let i = 0; i < odds.length; i++) {
     if (odds[i] === 0) continue;

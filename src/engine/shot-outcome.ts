@@ -18,14 +18,14 @@ export interface TakenShot {
   shotResult: ShotResult;
   /** Clock at release. */
   shotClockState: ClockState;
-  /** The possession's originating play-type label, not the shot's own action. */
+  /** What the play is reported as, not the shot's own action. */
   eventPlayType: PlayType;
   /** Credited if the shot goes in. */
   assister?: Player;
   /** Everyone who could rebound a miss, and where the play left them. */
   boards: Boards;
   spots: Spots;
-  /** Half-court touches only: how the shot came about. */
+  /** How the shot came about. */
   touch?: Pick<PlayByPlayEvent, 'ballLocation' | 'secondsHeld' | 'dribbles' | 'advantage' | 'shotStyle' | 'contest' | 'helpPlayerId' | 'openPlayerId' | 'doubleTeam'>;
 }
 
@@ -85,8 +85,8 @@ export function finishShot(
     let totalPoints = shotResult.points;
     let desc = putback ? `${shooter} puts it back in` : `${shooter} makes ${describeShotZone(shotZone, touch?.shotStyle)}`;
 
-    // The ONLY assist source is the chain: the player who threw the pass into
-    // this make is credited. No pass → no assist (a self-created shot).
+    // The only assist source: the player who threw the last pass, if the shot came
+    // straight off it.
     if (assister) {
       desc += ` (assist: ${assister.firstName} ${assister.lastName})`;
     }

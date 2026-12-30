@@ -4,7 +4,7 @@ import { Advantage, BallLocation, PlayByPlayEvent, PlayType, ShotZone } from '@/
 import {
   OFFENSE_KEEPS_BALL_SHOT_CLOCK, SHOT_CLOCK_PRESSURE_THRESHOLD, SHOT_CLOCK_RUSH_PENALTY, SPACING_ADVANTAGE_COEF,
   SPACING_ADVANTAGE_MAX, SPACING_ADVANTAGE_MIN, SPACING_OPENNESS_COEF,
-  TOUCH_CONTINUE_VALUE, TOUCH_LATE_SECONDS, TOUCH_PUTBACK_FOUL_MULT, TOUCH_SCRAMBLE_SECONDS,
+  TOUCH_BREAK_FADE_SECONDS, TOUCH_BRING_UP_FOCUS, TOUCH_BRING_UP_POSITION, TOUCH_CONTINUE_VALUE, TOUCH_LATE_SECONDS, TOUCH_PUTBACK_FOUL_MULT, TOUCH_SCRAMBLE_SECONDS,
 } from '../constants';
 import { DefensivePressure } from '../defense';
 import { getEffectiveRating } from '../fatigue';
@@ -31,8 +31,23 @@ export interface TouchInput {
   offMomentum: number;
   coastMod: number;
   defensiveSystem: DefensiveSystem;
+  /** The possession starts as a fast break. */
+  isBreak: boolean;
   /** The next foul on the defense sends the fouled player to the line. */
   inPenalty: boolean;
+}
+
+/** A fast break still on: the defense is not set. */
+export interface Run {
+  /** Game clock when the ball was won, and now. */
+  from: number;
+  now: number;
+  /** How far behind the defense started. Goes to none once it stops the ball. */
+  lead: Advantage;
+  /** Still a long way to go. */
+  far: boolean;
+  /** Nobody has acted yet. */
+  fresh: boolean;
 }
 
 /** The ball and the player who has it. */
@@ -60,6 +75,10 @@ export interface Ball {
    * collapsed to the rim. Holds the teammates whose own defender went there.
    */
   scramble?: ReadonlySet<string>;
+  /** Set while a fast break is on. */
+  run?: Run;
+  /** When in this touch the last drive began, in seconds held. */
+  droveAt?: number;
   /** Still open from the help before the last pass: the extra pass finds them. */
   openId?: string;
 }
@@ -89,10 +108,19 @@ export const LOOKS = {
   postUp: { index: 6, action: 'post_up', style: 'paint', zones: PAINT_ZONES, offDribble: false },
   /** Straight back up after an offensive rebound. */
   putback: { index: 7, action: 'putback', style: 'paint', zones: PAINT_ZONES, offDribble: false },
+  // On the run.
+  breakCatch: { index: 8, action: 'transition', style: 'jumper', zones: CATCH_ZONES, offDribble: false },
+  breakPullUp: { index: 9, action: 'transition', style: 'jumper', zones: DRIBBLE_ZONES, offDribble: true },
+  breakDrive: { index: 10, action: 'transition', style: 'paint', zones: PAINT_ZONES, offDribble: true },
+  breakLayup: { index: 11, action: 'transition', style: 'paint', zones: PAINT_ZONES, offDribble: false },
 } as const satisfies Record<string, ShotLook>;
 
 /** The set label stays on events; only the look's action reaches the shot math. */
-export function shotLook(set: PlayType, isPrimary: boolean, ball: Pick<Ball, 'location' | 'drove' | 'dribbles'> & { source?: Ball['source'] }): ShotLook {
+export function shotLook(set: PlayType, isPrimary: boolean, ball: Pick<Ball, 'location' | 'drove' | 'dribbles' | 'run'> & { source?: Ball['source'] }): ShotLook {
+  if (ball.run) {
+    if (ball.location === 'paint') return ball.drove ? LOOKS.breakDrive : LOOKS.breakLayup;
+    return ball.dribbles === 0 ? LOOKS.breakCatch : LOOKS.breakPullUp;
+  }
   const offScreen = set === 'pick_and_roll';
   if (ball.location === 'paint') {
     if (ball.drove) return offScreen ? LOOKS.driveOffScreen : LOOKS.drive;
@@ -107,6 +135,16 @@ export function lowerAdvantage(a: Advantage): Advantage {
   return a === 'beaten' ? 'half' : 'none';
 }
 
+const ADVANTAGE_INDEX: Record<Advantage, number> = { none: 0, half: 1, beaten: 2 };
+export const betterAdvantage = (a: Advantage, b: Advantage): Advantage => (ADVANTAGE_INDEX[a] >= ADVANTAGE_INDEX[b] ? a : b);
+
+/** What is left of the head start on a break. It fades with the clock alone, so handlers can count on it. */
+export function runAdvantage(run: Run, gameClock: number): Advantage {
+  let left = run.lead;
+  for (let t = run.from - gameClock; t >= TOUCH_BREAK_FADE_SECONDS && left !== 'none'; t -= TOUCH_BREAK_FADE_SECONDS) left = lowerAdvantage(left);
+  return left;
+}
+
 /**
  * The advantage a teammate gets with the ball. The player left open by help gets
  * all of it. Anyone else catches it a level lower, because their own defender
@@ -118,6 +156,10 @@ export function advantageAfterPass(ball: Pick<Ball, 'advantage' | 'help' | 'open
   if (ball.help?.kind === 'double' || ball.openId === receiver.id) return 'half';
   return lowerAdvantage(ball.advantage);
 }
+
+/** Whose job it is to bring the ball up: guards who can handle it. */
+export const bringUpWeight = (p: Player) =>
+  TOUCH_BRING_UP_POSITION[p.position] * (p.ratings.ballHandling * p.ratings.passing) ** TOUCH_BRING_UP_FOCUS;
 
 /** Points expected from playing on with `seconds` left. */
 export function continueValue(seconds: number): number {
@@ -134,8 +176,6 @@ export interface ZoneOdds {
   zones: ShotZone[];
   weights: number[];
 }
-
-const ADVANTAGE_INDEX: Record<Advantage, number> = { none: 0, half: 1, beaten: 2 };
 
 /** How a shot would be taken and who would be there. Without a helper it is the shooter's own defender. */
 export interface Shot {
@@ -260,6 +300,11 @@ export class Court {
     return getEffectiveRating(p.ratings[key], this.fatigue(p));
   }
 
+  /** How suited this player is to bring the ball up, against the best of the five: 1 for the best. */
+  bringUpFit(p: Player): number {
+    return bringUpWeight(p) / Math.max(...this.input.offPlayers.map(bringUpWeight));
+  }
+
   /** Usage against the five on the floor, so five stars push each other down. */
   usageShare(p: Player): number {
     return p.tendencies.usageRate / this.meanUsage;
@@ -298,7 +343,7 @@ export class Court {
     return shot.help?.kind === 'help' ? shot.help.defender : this.defenderOf(p);
   }
 
-  shotContext(p: Player, shot: Shot): ShotContext {
+  shotContext(p: Player, shot: Shot): ShotContext & Required<Pick<ShotContext, 'contestOdds'>> {
     const { pressure, offMomentum, coastMod } = this.input;
     const spacing = this.spacing(p);
     const defender = this.contester(p, shot);

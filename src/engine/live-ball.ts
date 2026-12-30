@@ -1,7 +1,7 @@
 import { Player } from '@/models/player';
 import { PlayByPlayEvent } from '@/models/game';
 import { resetShotClock } from './clock';
-import { GameState, PossessionResult, addReboundStat, carryPossession } from './game-state';
+import { GameState, PossessionResult, addReboundStat, carryPossession, winBall } from './game-state';
 import { Boards, MissKind, Spots, USUAL_SPOTS, resolveRebound } from './rebound';
 import { FreeThrows } from './shot';
 
@@ -23,7 +23,10 @@ export function settleRebound(state: GameState, event: PlayByPlayEvent, boards: 
   state.previousPossessionTurnover = false;
   state.previousPossessionLongRebound = type === 'defensive' && !isDeadBall && kind !== 'freeThrow';
   state.previousPossessionFreeThrowRebound = type === 'defensive' && !isDeadBall && kind === 'freeThrow';
-  if (type === 'defensive') return { state, switchPossession: true, isDeadBall };
+  if (type === 'defensive') {
+    if (rebounder) winBall(state, rebounder.id, 'paint');
+    return { state, switchPossession: true, isDeadBall };
+  }
 
   // A blocked shot never reached the rim, so the shot clock keeps running.
   if (kind !== 'blocked') state.clock = resetShotClock(state.clock, false);

@@ -30,7 +30,7 @@ export interface GameDiagObserver {
    * rotation starter to the bench (garbage-time-style pulls).
    */
   onDeadBall?: (quarter: number, gameClock: number, margin: number, starterOutSubs: number) => void;
-  /** Chain provenance for every resolved shot (see GameState.diagShot). */
+  /** How every resolved shot came about (see GameState.diagShot). */
   onShot?: NonNullable<GameState['diagShot']>;
   /** Initial play-type decision, before the shot-clock and primary-player stages. */
   onInitialSelection?: (info: {
@@ -43,7 +43,7 @@ export interface GameDiagObserver {
     transitionChance: number;
     breakdown: ReadonlyArray<PlayTypeSelectionFactor>;
   }) => void;
-  /** Primary actor after selectPrimaryPlayer, before any chain transformation. */
+  /** Primary actor after selectPrimaryPlayer, before anyone has the ball. */
   onPrimarySelection?: (info: {
     initialPlayType: PlayType;
     primaryPlayerId: string;

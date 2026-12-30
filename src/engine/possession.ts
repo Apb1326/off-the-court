@@ -2,7 +2,7 @@ import { Player } from '@/models/player';
 import { OffensiveSystem, DefensiveSystem } from '@/models/team';
 import { ClockState, advanceClock } from './clock';
 import { resolveFreeThrows } from './shot';
-import { selectDefender, selectPlayType, selectPrimaryPlayer, checkTransitionOpportunity, explainPlayTypeSelection, getTransitionOpportunityChance } from './play-types';
+import { selectPlayType, selectPrimaryPlayer, checkTransitionOpportunity, explainPlayTypeSelection, getTransitionOpportunityChance } from './play-types';
 import { buildContext, shouldIntentionalFoul } from './tactics';
 import { rimProtection, defensivePressure } from './defense';
 import {
@@ -11,9 +11,7 @@ import {
 import { isInPenalty, nonShootingFoul } from './foul-outcome';
 import { afterFreeThrows } from './live-ball';
 import { playTouches } from './touch/loop';
-import { playTransitionChain } from './transition-chain';
 import {
-  TRANSITION_NON_SHOOTING_FOUL_RATE,
   COAST_LEAD_START, COAST_LEAD_FULL, COAST_SHOT_EFFORT_MAX,
 } from './constants';
 
@@ -130,17 +128,8 @@ export function simulatePossession(
     primaryPosition: primaryPlayer.position,
   });
 
-  // A fast break can be stopped by a foul before it develops. In the half court
-  // these fouls happen inside the touch loop. (Until S4.5 gives transition touches.)
-  if (isTransition && state.rng.nextBool(TRANSITION_NON_SHOOTING_FOUL_RATE)) {
-    return nonShootingFoul(state, {
-      fouler: selectDefender(defPlayers, primaryPlayer, state.rng, playType), fouled: primaryPlayer,
-      clock: advanceClock(state.clock, foulTime(state.clock, state.rng.nextInt(2, 5))), playType: 'isolation', isHome, offense: offPlayers, defense: defPlayers,
-    });
-  }
-
-  const shared = { playType, primaryPlayer, offPlayers, defPlayers, isHome, ctx, pressure, rimDeterrence, offMomentum, coastMod, defensiveSystem };
-  return isTransition
-    ? playTransitionChain(state, shared)
-    : playTouches(state, { ...shared, inPenalty: isInPenalty(state, isHome) });
+  return playTouches(state, {
+    playType, primaryPlayer, offPlayers, defPlayers, isHome, ctx, pressure, rimDeterrence, offMomentum, coastMod, defensiveSystem,
+    isBreak: isTransition, inPenalty: isInPenalty(state, isHome),
+  });
 }

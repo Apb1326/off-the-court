@@ -2,21 +2,25 @@ import { Player } from '@/models/player';
 import { PlayByPlayEvent, PlayType, TurnoverType } from '@/models/game';
 import { ClockState, advanceClock, isShotClockViolation } from '../clock';
 import {
-  ASSIST_WINDOW_SECONDS, CLOCK_STOPS_ON_MAKES_SECONDS, TOUCH_BRING_UP_FOCUS, TOUCH_BRING_UP_POSITION,
+  ASSIST_WINDOW_SECONDS, CLOCK_STOPS_ON_MAKES_SECONDS, TOUCH_BREAK_SECONDS, TOUCH_BREAK_START, TOUCH_BREAK_TRADE_CHANCE,
   TOUCH_BRING_UP_SECONDS, TOUCH_CHARGE_BY_HELPER, TOUCH_DRIVE_SECONDS, TOUCH_FLIGHT_SECONDS, TOUCH_HOLD_SECONDS,
-  TOUCH_INBOUND_SECONDS, TOUCH_MAX_DECISIONS, TOUCH_MIN_SHOT_SECONDS, TOUCH_PUTBACK_SECONDS, TOUCH_RELEASE_SECONDS, TOUCH_SHOOT_SECONDS,
+  TOUCH_INBOUND_SECONDS, TOUCH_MAX_DECISIONS, TOUCH_MIN_SHOT_SECONDS, TOUCH_PUSH_SECONDS, TOUCH_PUTBACK_SECONDS,
+  TOUCH_RELEASE_SECONDS, TOUCH_SHOOT_SECONDS,
   TOUCH_SWING_CREATE_PROB, TOUCH_SWING_SECONDS,
 } from '../constants';
-import { GameState, PossessionResult, addTurnoverStats, appendEvent, createEvent, updateState } from '../game-state';
+import { GameState, PossessionResult, addTurnoverStats, appendEvent, createEvent, updateState, winBall } from '../game-state';
 import { doubleTeamChance } from '../defense';
 import { nonShootingFoul } from '../foul-outcome';
 import { finishShot } from '../shot-outcome';
 import { resolveShot } from '../shot';
 import { clockUsageMultiplier } from '../tactics';
 import { LossOdds, dribbleLoss, dribblesFor, drawRolls, driveOdds, foulChance, isLeftOpen, offBallFoulChance, passLoss, seconds } from './actions';
-import { Ball, Court, LOOKS, Shot, ShotLook, TouchInput, advantageAfterPass, lowerAdvantage, shotLook } from './court';
+import {
+  Ball, Court, LOOKS, Shot, ShotLook, TouchInput, advantageAfterPass, betterAdvantage, bringUpWeight, lowerAdvantage, runAdvantage, shotLook,
+} from './court';
 import { chooseOption, playOnValue, weighOptions } from './decision';
 import { Help, helpChance, pickHelper, swapChance } from './help';
+import { labelPlay } from './labels';
 import { assignMatchups, pickByRoll } from './matchups';
 
 const nameOf = (p: Player) => `${p.firstName} ${p.lastName}`;
@@ -25,15 +29,19 @@ const tenths = (x: number) => Math.round(x * 10) / 10;
 const timeLeft = (c: ClockState) => Math.min(c.shotClock, c.gameClock);
 
 /**
- * A half-court possession, one decision at a time, until a shot, a turnover or
- * a clock ends this call. An offensive rebound or a non-penalty foul brings the
- * same possession back here through GameState.touch.
+ * A possession, one decision at a time, until a shot, a turnover or a clock ends
+ * this call. An offensive rebound or a non-penalty foul brings the same
+ * possession back here through GameState.touch. A fast break starts with the
+ * player who won the ball and a defense that is not set; when it runs out the
+ * possession goes on in the half court, on the same clock.
  */
 export function playTouches(state: GameState, input: TouchInput): PossessionResult {
   const { rng } = state;
   const { offPlayers, defPlayers, playType, primaryPlayer } = input;
 
-  const carry = state.touch?.possessionNumber === state.possessionNumber ? state.touch : undefined;
+  // Where the ball was just won only matters to a team that runs with it.
+  const isWin = state.touch?.far !== undefined;
+  const carry = state.touch?.possessionNumber === state.possessionNumber && isWin === input.isBreak ? state.touch : undefined;
   const plan = assignMatchups(offPlayers, defPlayers, state.matchups, rng);
   const coverage = state.coverage = coverageFor(state, input, plan);
   const court = new Court(state, input, coverage);
@@ -41,15 +49,21 @@ export function playTouches(state: GameState, input: TouchInput): PossessionResu
 
   // Who starts with it. Both rolls are drawn whether or not they are needed.
   const start = carry?.start ?? 'backcourt';
-  const chosen = rng.weightedChoice(offPlayers, offPlayers.map((p) => (start === 'paint'
-    ? p.ratings.rebounding : TOUCH_BRING_UP_POSITION[p.position] * (p.ratings.ballHandling * p.ratings.passing) ** TOUCH_BRING_UP_FOCUS)));
+  const chosen = rng.weightedChoice(offPlayers, offPlayers.map((p) => (start === 'paint' ? p.ratings.rebounding : bringUpWeight(p))));
   const bringUpRoll = rng.next();
   let ball: Ball = {
     handler: offPlayers.find((p) => p.id === carry?.handlerId) ?? chosen,
-    source: start === 'backcourt' ? 'bring_up' : start === 'paint' ? 'rebound' : 'restart',
+    source: start === 'backcourt' || input.isBreak ? 'bring_up' : start === 'paint' ? 'rebound' : 'restart',
     location: start, held: 0, dribbles: 0, advantage: 'none', advantagePassed: false, drove: false, spentDrives: 0, holds: 0,
   };
   let clock = state.clock;
+  if (input.isBreak) {
+    const far = carry?.far ?? true;
+    const odds = TOUCH_BREAK_START[far ? 'far' : 'near'];
+    const lead = bringUpRoll < odds.beaten ? 'beaten' : bringUpRoll < odds.beaten + odds.half ? 'half' : 'none';
+    ball.run = { from: clock.gameClock, now: clock.gameClock, lead, far, fresh: true };
+    ball.advantage = lead;
+  }
   if (start === 'paint') {
     court.goesInside(ball.handler, clock.gameClock);
     ball.scramble = court.scramble(clock.gameClock);
@@ -63,7 +77,7 @@ export function playTouches(state: GameState, input: TouchInput): PossessionResu
     appendEvent(state, Object.assign(event, fields));
   };
 
-  if (start === 'backcourt') {
+  if (start === 'backcourt' && !input.isBreak) {
     // Taking it out after a make costs game clock only.
     const inbound = inboundSeconds(state);
     if (inbound > 0) clock = { ...clock, gameClock: advanceClock(clock, inbound).gameClock };
@@ -76,22 +90,43 @@ export function playTouches(state: GameState, input: TouchInput): PossessionResu
     ball.location = 'perimeter';
   }
 
-  let setPending = true; // until the player the set is for has decided something with the ball
+  // Until the player the set is for has decided something with the ball. A break is not run for anyone once it is over.
+  let setPending = true;
   let passes = 0;
 
   for (let n = 0; n < TOUCH_MAX_DECISIONS; n++) {
     const rolls = drawRolls(rng);
     const left = timeLeft(clock);
 
+    if (ball.run) {
+      ball.run.now = clock.gameClock;
+      if (ball.run.fresh) {
+        ball.run.fresh = false;
+        // Getting back, someone may have to take whoever is nearest.
+        const chance = TOUCH_BREAK_TRADE_CHANCE[ball.run.far ? 'far' : 'near'];
+        const others = offPlayers.filter((p) => p.id !== ball.handler.id && court.defenderOf(p).id !== court.defenderOf(ball.handler).id);
+        if (rolls.recover < chance && others.length > 0) {
+          const other = others[pickByRoll(others.map(() => 1), rolls.double)];
+          court.switchMen(ball.handler, other);
+          news = `${nameOf(court.defenderOf(ball.handler))} and ${nameOf(court.defenderOf(other))} trade men getting back. `;
+        }
+      }
+      if (ball.location !== 'backcourt' && ball.run.from - clock.gameClock >= TOUCH_BREAK_SECONDS) {
+        ball.run = undefined;
+        news += 'The defense is back. ';
+      }
+    }
+    if (input.isBreak && !ball.run) setPending = false;
+
     // Once a possession, the defense decides whether to double the player the set is for.
-    if (ball.handler.id === primaryPlayer.id && !coverage.doubleDecided) {
+    if (ball.handler.id === primaryPlayer.id && !coverage.doubleDecided && !ball.run) {
       coverage.doubleDecided = true;
       const chance = doubleTeamChance(primaryPlayer, input.defensiveSystem, court.usageShare(primaryPlayer));
       const second = rolls.double < chance ? pickHelper(court.helpers(primaryPlayer), rolls.double / chance) : undefined;
       if (second) {
         ball.help = { ...second, kind: 'double' };
         court.leavesMan(second.defender, clock.gameClock);
-        news = `${nameOf(second.defender)} leaves ${nameOf(second.left)} to double ${nameOf(primaryPlayer)}. `;
+        news += `${nameOf(second.defender)} leaves ${nameOf(second.left)} to double ${nameOf(primaryPlayer)}. `;
       }
     }
 
@@ -109,13 +144,15 @@ export function playTouches(state: GameState, input: TouchInput): PossessionResu
       if (left < TOUCH_MIN_SHOT_SECONDS) return runOut(state, input, ball, clock);
       const isPutback = pick.action === 'putback';
       const spent = Math.min(seconds(isPutback ? TOUCH_PUTBACK_SECONDS : TOUCH_SHOOT_SECONDS, rolls.time), tenths(left - 0.1));
+      const startedAt = ball.held;
       ball.held = tenths(ball.held + spent);
       const look = isPutback ? LOOKS.putback : shotLook(playType, ball.handler.id === primaryPlayer.id, ball);
-      return tellFirst(news, state, () => shoot(state, court, ball, look, advanceClock(clock, spent), passes));
+      return tellFirst(news, state, () => shoot(state, court, ball, look, startedAt, advanceClock(clock, spent), passes));
     }
 
     if (pick.action === 'hold') {
-      const spent = seconds(TOUCH_HOLD_SECONDS, rolls.time, pace);
+      const pushes = ball.location === 'backcourt' ? ball.run : undefined;
+      const spent = pushes ? seconds(TOUCH_PUSH_SECONDS[pushes.far ? 'far' : 'near'], rolls.time) : seconds(TOUCH_HOLD_SECONDS, rolls.time, pace);
       if (spent >= left) return runOut(state, input, ball, clock);
       clock = advanceClock(clock, spent);
       ball.held = tenths(ball.held + spent);
@@ -126,6 +163,14 @@ export function playTouches(state: GameState, input: TouchInput): PossessionResu
       if (rolls.result < loss.total + foulChance(court, 'hold', defender)) {
         return tellFirst(news, state, () => foulOnBall(state, input, ball, clock, defender, 'reaching in on'));
       }
+      if (pushes) {
+        ball.advantage = runAdvantage(pushes, clock.gameClock);
+        step('hold', ball.handler, `${nameOf(ball.handler)} pushes it up the floor`, describeBall(ball));
+        ball.location = 'perimeter';
+        continue;
+      }
+      const stops = ball.run !== undefined;
+      ball.run = undefined; // waiting for the others lets the defense get back
       ball.advantage = lowerAdvantage(ball.advantage);
       ball.holds++;
       ball.scramble = undefined; // the defense has found its men again
@@ -135,7 +180,7 @@ export function playTouches(state: GameState, input: TouchInput): PossessionResu
         ball.spentDrives++;
       }
       step('hold', ball.handler,
-        `${nameOf(ball.handler)} ${backsOut ? 'backs it out' : ball.dribbles > 0 ? 'keeps the dribble alive' : 'holds it'}`, describeBall(ball));
+        `${nameOf(ball.handler)} ${backsOut ? 'backs it out' : stops ? 'slows it down' : ball.dribbles > 0 ? 'keeps the dribble alive' : 'holds it'}`, describeBall(ball));
       continue;
     }
 
@@ -145,6 +190,7 @@ export function playTouches(state: GameState, input: TouchInput): PossessionResu
       const loss = dribbleLoss(court, ball, 'drive');
       const defender = court.defenderOf(ball.handler);
       clock = advanceClock(clock, spent);
+      ball.droveAt = ball.held;
       ball.held = tenths(ball.held + spent);
       ball.dribbles = Math.max(ball.dribbles + 1, dribblesFor(ball.source, ball.held));
       if (rolls.result < loss.total) return tellFirst(news, state, () => loseBall(state, court, ball, clock, loss, rolls.result, rolls.who, 'drive'));
@@ -161,7 +207,7 @@ export function playTouches(state: GameState, input: TouchInput): PossessionResu
         Object.assign(ball, { advantagePassed: false, location: 'paint', drove: true });
         court.goesInside(ball.handler, clock.gameClock);
         // A doubled player already has a second defender on them.
-        const helper = ball.help === undefined && rolls.help < helpChance(court, ball.advantage) ? pickHelper(court.helpers(ball.handler), rolls.who) : undefined;
+        const helper = ball.help === undefined && rolls.help < helpChance(court, ball.advantage, ball.run !== undefined) ? pickHelper(court.helpers(ball.handler), rolls.who) : undefined;
         if (helper) {
           ball.help = { ...helper, kind: 'help' };
           court.leavesMan(helper.defender, clock.gameClock);
@@ -171,13 +217,16 @@ export function playTouches(state: GameState, input: TouchInput): PossessionResu
       } else {
         ball.advantage = lowerAdvantage(ball.advantage);
         ball.spentDrives++;
+        if (ball.run) ball.run.lead = 'none'; // the ball is stopped
       }
       step('drive', ball.handler, `${nameOf(ball.handler)} ${beaten ? 'drives past' : half ? 'gets a step on' : 'is cut off by'} ${nameOf(defender)}${arrives}`, describeBall(ball));
       continue;
     }
 
     // Pass.
-    const { receiver, toPaint } = pick;
+    const { receiver, to: location } = pick;
+    const toPaint = location === 'paint';
+    const { run } = ball;
     const release = seconds(TOUCH_RELEASE_SECONDS, rolls.time);
     const spent = tenths(release + TOUCH_FLIGHT_SECONDS);
     if (spent >= left) return runOut(state, input, ball, clock);
@@ -187,17 +236,16 @@ export function playTouches(state: GameState, input: TouchInput): PossessionResu
     if (rolls.result >= loss.total && rolls.result < loss.total + offBallFoulChance(court, ball, receiver)) {
       // Away from the ball, before the pass is thrown.
       return tellFirst(news, state, () => nonShootingFoul(state, {
-        fouler: guard, fouled: receiver, clock: advanceClock(clock, release), playType, isHome: input.isHome, offense: offPlayers, defense: defPlayers, how: 'holding',
+        fouler: guard, fouled: receiver, clock: advanceClock(clock, release), playType: input.playType, isHome: input.isHome, offense: offPlayers, defense: defPlayers, how: 'holding',
         resumes: ball.location === 'backcourt' ? 'backcourt' : 'perimeter',
-        touch: { ...describeBall(ball), offBall: true },
+        touch: { ...describeBall(ball), offBall: true, ...labelPlay(playType, coverage.beganAsBreak, ball, 'away') },
       }));
     }
     clock = advanceClock(clock, spent);
-    if (rolls.result < loss.total) return tellFirst(news, state, () => loseBall(state, court, ball, clock, loss, rolls.result, rolls.who, 'pass', receiver));
-    let handed = advantageAfterPass(ball, receiver);
+    if (rolls.result < loss.total) return tellFirst(news, state, () => loseBall(state, court, ball, clock, loss, rolls.result, rolls.who, 'pass', receiver, toPaint));
+    let handed = betterAdvantage(advantageAfterPass(ball, receiver), run ? runAdvantage(run, clock.gameClock) : 'none');
     if (ball.advantage === 'none' && ball.source === 'pass' && ball.held <= TOUCH_SWING_SECONDS
       && ball.help === undefined && rolls.help < TOUCH_SWING_CREATE_PROB) handed = 'half';
-    const location = toPaint ? 'paint' : 'perimeter';
     const { help } = ball;
     // The two defenders recover to their own men, or trade.
     const swap = help !== undefined && rolls.recover < swapChance(court);
@@ -205,19 +253,20 @@ export function playTouches(state: GameState, input: TouchInput): PossessionResu
       court.switchMen(ball.handler, help.left);
       court.backOnMan(help.defender);
     }
-    step('pass', ball.handler, `${nameOf(ball.handler)} passes to ${isLeftOpen(ball, receiver) ? 'the open ' : ''}${nameOf(receiver)}${toPaint ? ' in the paint' : ''}`
+    const throws = ball.location !== 'backcourt' ? 'passes to' : location === 'backcourt' ? 'hands it off to' : 'throws ahead to';
+    step('pass', ball.handler, `${nameOf(ball.handler)} ${throws} ${isLeftOpen(ball, receiver) ? 'the open ' : ''}${nameOf(receiver)}${toPaint ? ' in the paint' : ''}`
       + (swap ? `. ${nameOf(help.defender)} and ${nameOf(court.defenderOf(help.left))} trade men` : ''), {
       receiverPlayerId: receiver.id, ...describeBall(ball), ballLocation: location, advantage: handed,
     });
     passes++;
     ball = {
       handler: receiver, source: 'pass', passer: ball.handler, location, held: 0, dribbles: 0,
-      advantage: handed, advantagePassed: handed !== 'none', drove: false, spentDrives: 0, holds: 0,
+      advantage: handed, advantagePassed: handed !== 'none', drove: false, spentDrives: 0, holds: 0, run,
       openId: help && help.left.id !== receiver.id ? help.left.id : undefined,
     };
     if (toPaint) court.goesInside(receiver, clock.gameClock);
     // A catch in the paint with a step on the defense draws help too.
-    const rotates = toPaint && rolls.help < helpChance(court, handed) ? pickHelper(court.helpers(receiver), rolls.who) : undefined;
+    const rotates = toPaint && rolls.help < helpChance(court, handed, run !== undefined) ? pickHelper(court.helpers(receiver), rolls.who) : undefined;
     if (rotates) {
       ball.help = { ...rotates, kind: 'help' };
       court.leavesMan(rotates.defender, clock.gameClock);
@@ -248,10 +297,12 @@ function runOut(state: GameState, input: TouchInput, ball: Ball, clock: ClockSta
     violation ? `Shot clock violation by ${nameOf(ball.handler)}` : 'Time runs out before a shot');
   if (violation) event.turnoverType = 'shot_clock_violation';
   event.ballLocation = ball.location;
+  if (violation) Object.assign(event, labelPlay(input.playType, state.coverage!.beganAsBreak, ball, 'away'));
   const ns = updateState(state, end, event);
   // A dead ball or a new period: nothing for the next team to run on.
   ns.previousPossessionTurnover = false;
   ns.previousPossessionLongRebound = false;
+  ns.previousPossessionFreeThrowRebound = false;
   return { state: ns, switchPossession: true, isDeadBall: true };
 }
 
@@ -289,13 +340,16 @@ function coverageFor(state: GameState, input: TouchInput, plan: Map<string, stri
     && input.offPlayers.every((p) => onFloor.has(now.men.get(p.id)!)) && new Set(now.men.values()).size === new Set(plan.values()).size;
   return {
     possessionNumber, men: new Map(same ? now.men : plan), doubleDecided: now?.doubleDecided ?? false,
+    beganAsBreak: input.isBreak || (now?.beganAsBreak ?? false),
     inside: now?.inside ?? new Map(), helped: now?.helped ?? new Map(),
   };
 }
 
 function foulOnBall(state: GameState, input: TouchInput, ball: Ball, clock: ClockState, fouler: Player, how: string): PossessionResult {
+  // Without free throws the play goes on, so there is nothing to label.
+  const { type } = input.inPenalty ? labelPlay(input.playType, state.coverage!.beganAsBreak, ball, 'foul') : { type: input.playType };
   return nonShootingFoul(state, {
-    fouler, fouled: ball.handler, clock, playType: input.playType, isHome: input.isHome, how, touch: describeBall(ball),
+    fouler, fouled: ball.handler, clock, playType: type, isHome: input.isHome, how, touch: describeBall(ball),
     offense: input.offPlayers, defense: input.defPlayers, resumes: ball.location === 'backcourt' ? 'backcourt' : 'perimeter',
   });
 }
@@ -303,7 +357,7 @@ function foulOnBall(state: GameState, input: TouchInput, ball: Ball, clock: Cloc
 /** The ball is lost: to one of the defenders who could have taken it, or out of play. `roll` is below `loss.total`. */
 function loseBall(
   state: GameState, court: Court, ball: Ball, clock: ClockState, loss: LossOdds, roll: number, who: number,
-  how: 'pass' | 'drive' | 'hold', receiver?: Player,
+  how: 'pass' | 'drive' | 'hold', receiver?: Player, toPaint = false,
 ): PossessionResult {
   const onBall = court.defenderOf(ball.handler);
   const thief = roll < loss.stolen ? loss.thieves[pickByRoll(loss.thieves.map((t) => t.chance), who)].defender : undefined;
@@ -327,7 +381,7 @@ function loseBall(
   else text = `${handler} turnover (${type.replaceAll('_', ' ')})`;
 
   const event = createEvent(state, clock, court.input.playType, ball.handler, 'turnover', text);
-  Object.assign(event, describeBall(ball), { turnoverType: type });
+  Object.assign(event, describeBall(ball), { turnoverType: type }, labelPlay(court.input.playType, state.coverage!.beganAsBreak, ball, 'turnover'));
   if (how === 'drive') event.duringDrive = true;
   const second = helper ?? (thief && how !== 'pass' && thief.id !== onBall.id ? thief : undefined);
   if (second) event.helpPlayerId = second.id;
@@ -341,10 +395,12 @@ function loseBall(
   // Only a steal leaves the ball live to run with; anything else is a whistle.
   ns.previousPossessionTurnover = thief !== undefined;
   ns.previousPossessionLongRebound = false;
+  ns.previousPossessionFreeThrowRebound = false;
+  if (thief) winBall(ns, thief.id, toPaint ? 'paint' : ball.location);
   return { state: ns, switchPossession: true, isDeadBall: thief === undefined };
 }
 
-function shoot(state: GameState, court: Court, ball: Ball, look: ShotLook, release: ClockState, passes: number): PossessionResult {
+function shoot(state: GameState, court: Court, ball: Ball, look: ShotLook, startedAt: number, release: ClockState, passes: number): PossessionResult {
   const { input } = court;
   const { handler } = ball;
   const { zones, weights } = court.zones(handler, look);
@@ -365,8 +421,7 @@ function shoot(state: GameState, court: Court, ball: Ball, look: ShotLook, relea
   // The only assist source: the last pass, if the shot came straight off it.
   const assister = ball.held <= ASSIST_WINDOW_SECONDS ? ball.passer : undefined;
 
-  // Reported as what it was, not as the set it grew out of. Everything else keeps the set until S4.5b.
-  const label: PlayType = look === LOOKS.putback ? 'putback' : input.playType;
+  const label: PlayType = look === LOOKS.putback ? 'putback' : labelPlay(input.playType, state.coverage!.beganAsBreak, ball, 'shot', startedAt).type;
 
   state.diagShot?.({
     initialPlayType: input.playType,

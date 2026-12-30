@@ -1,7 +1,7 @@
 import { Player } from '@/models/player';
 import { SeededRNG } from '@/lib/rng';
 import {
-  TOUCH_CARE_COEF, TOUCH_CARE_MULT_MAX, TOUCH_CARE_MULT_MIN, TOUCH_DOUBLED_LOSS_MULT, TOUCH_DRIVE_ADVANTAGE_BONUS,
+  TOUCH_BREAK_LOSS_MULT, TOUCH_CARE_COEF, TOUCH_CARE_MULT_MAX, TOUCH_CARE_MULT_MIN, TOUCH_DOUBLED_LOSS_MULT, TOUCH_DRIVE_ADVANTAGE_BONUS,
   TOUCH_DRIVE_BEATEN_BASE, TOUCH_DRIVE_BEATEN_COEF, TOUCH_DRIVE_CHANCE_MAX, TOUCH_DRIVE_CHANCE_MIN, TOUCH_DRIVE_HALF_BASE,
   TOUCH_DRIVE_HALF_COEF, TOUCH_DRIVE_LOSS, TOUCH_DRIBBLES_PER_SECOND, TOUCH_FOUL_CHANCE, TOUCH_FOUL_IQ_COEF, TOUCH_HOLD_LOSS,
   TOUCH_PASS_LOSS, TOUCH_PASS_TO_PAINT_MULT, TOUCH_SETTLE_SECONDS, TOUCH_STEAL_COEF, TOUCH_STEAL_IQ_COEF,
@@ -72,7 +72,7 @@ export const isLeftOpen = (ball: Ball, p: Player) => ball.help?.left.id === p.id
  */
 export function passLoss(court: Court, ball: Ball, receiver: Player, toPaint: boolean): LossOdds {
   const risk = carelessness(court, ball.handler, 'passing')
-    * (toPaint ? TOUCH_PASS_TO_PAINT_MULT : 1) * (ball.help?.kind === 'double' ? TOUCH_DOUBLED_LOSS_MULT : 1);
+    * (toPaint ? TOUCH_PASS_TO_PAINT_MULT : 1) * (ball.run ? TOUCH_BREAK_LOSS_MULT : 1) * (ball.help?.kind === 'double' ? TOUCH_DOUBLED_LOSS_MULT : 1);
   const stealRisk = TOUCH_PASS_LOSS.stolen * risk * court.input.pressure.stealMult;
   const guard = isLeftOpen(ball, receiver) ? undefined : court.defenderOf(receiver);
   const { defPlayers } = court.input;
@@ -84,7 +84,8 @@ export function passLoss(court: Court, ball: Ball, receiver: Player, toPaint: bo
 
 /** A dribble is stripped by the player guarding it, or by whoever steps in on the drive. */
 export function dribbleLoss(court: Court, ball: Ball, action: 'hold' | 'drive'): LossOdds {
-  const risk = carelessness(court, ball.handler, 'ballHandling') * (ball.help?.kind === 'double' ? TOUCH_DOUBLED_LOSS_MULT : 1);
+  const risk = carelessness(court, ball.handler, 'ballHandling') * (ball.help?.kind === 'double' ? TOUCH_DOUBLED_LOSS_MULT : 1)
+    * (ball.run ? TOUCH_BREAK_LOSS_MULT : 1);
   const stealRisk = risk * court.input.pressure.stealMult;
   const onBall = court.defenderOf(ball.handler);
   if (action === 'hold') {

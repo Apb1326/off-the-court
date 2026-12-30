@@ -82,7 +82,7 @@ export const BASE_FG_PCT_BY_ZONE: Record<ShotZone, number> = {
 // Sane range ~0.5-1.2 per zone; 1.0 disables a zone's factor. This table is
 // the S2d successor to the former global THREE_POINT_FREQUENCY_DAMPENER
 // (0.62 legacy / 0.72 candidate), folded here per zone: the engine's
-// finisher-level zone selection (chain kick-outs finish spot-up-like more
+// finisher-level zone selection (kick-outs finish spot-up-like more
 // often than possession-level Synergy rows imply) systematically overweights
 // rim and corner threes and underweights midrange, so the compensation is
 // per-zone rather than one global three-zone scalar. Tuned against the
@@ -111,14 +111,14 @@ export const PLAY_TYPE_EFFICIENCY_MOD: Record<PlayType, number> = {
   pick_and_roll: 0.02,
   post_up: -0.01,
   spot_up: 0.03,
-  transition: 0.06,
+  transition: 0, // was 0.06; the touch loop decides how open a shot on the break is (S4.5a)
   cut: 0.08,
   off_screen: 0.02,
   handoff: 0.01,
   putback: 0, // was 0.10; the touch loop decides how open and how crowded a putback is (S4.5a)
 };
 
-// Shot zone probabilities by play type. Pre-multiplier weights: selectShotZone
+// Shot zone probabilities by play type. Pre-multiplier weights: explainShotZoneSelection
 // scales these by player tendencies/ability and the global three-dampener
 // before drawing, so realized league shares differ from the raw weights —
 // they are tuned via `npm run profile` against the six-zone shot-mix targets
@@ -212,21 +212,6 @@ export const PLAY_TYPE_SHOT_ZONES: Record<PlayType, { zone: ShotZone; weight: nu
 /** Machine-readable identity for S2d context checks; this is the only runtime shot-zone table. */
 export const PRODUCTION_SHOT_ZONE_TABLE_ID = 'PLAY_TYPE_SHOT_ZONES';
 
-// Turnover rate by play type (~14% of possessions — real TOV ~14/team/game).
-// These carry the full turnover load now that phantom shot-clock violations
-// are eliminated.
-export const PLAY_TYPE_TURNOVER_RATE: Record<PlayType, number> = {
-  isolation: 0.15,
-  pick_and_roll: 0.14,
-  post_up: 0.13,
-  spot_up: 0.07,
-  transition: 0.18,
-  cut: 0.08,
-  off_screen: 0.08,
-  handoff: 0.11,
-  putback: 0.05,
-};
-
 // Chance of a shooting foul, by zone, once the shot is known to go in or not.
 // Blocked shots draw none. The two-point and three-point averages are [measured]
 // (docs/TOUCH_TARGETS.md, "Defense per team-game"): 7.9% of made twos and 27.7%
@@ -245,26 +230,13 @@ export const DRAW_FOUL_MEAN = 0.064;
 export const DRAW_FOUL_COEF = 0.35;
 export const DRAW_FOUL_MAX = 2;
 
-// Steal share of a forced live-ball turnover: base + coefficient on the best
-// on-ball defender's normalized (0-1) steal rating, capped. Shared by the
-// possession chain's bad-pass split and checkTurnover so the two live-ball
-// paths stay on one model. Tuned against the profile STL row (~8.0/team-game,
-// ~57% of real turnovers are steals); sane base range ~0.15-0.35, cap <= 0.85.
-export const TURNOVER_STEAL_BASE = 0.28;
-export const TURNOVER_STEAL_RATING_COEF = 0.45;
-export const TURNOVER_STEAL_CAP = 0.78;
-
+// Only for shots resolved without contest odds, which no simulated shot is since
+// S4.5a; test-coasting.ts and test-s3b2-defender-influence.ts still do.
 // Base per-shot block probability at rating 80, before the per-zone factor
 // (rim 2.0x, short-mid 0.5x, other 0.1x in resolveShot). A block forces the
 // miss before the make roll, so this also drags league FG% down slightly.
 // Tuned against the profile BLK row (~5.0/team-game); sane range ~0.08-0.18.
 export const BLOCK_BASE_RATE = 0.14;
-
-// Chance of a non-shooting foul before a fast break develops. [measured] The NBA
-// has 7.05 personal and loose-ball fouls per team-game over about 102
-// possessions, near 0.06 each once second chances are counted. In the half court
-// these fouls happen inside the touch loop (TOUCH_FOUL_*). S4.5 replaces this.
-export const TRANSITION_NON_SHOOTING_FOUL_RATE = 0.06;
 
 // Fatigue
 export const BASE_FATIGUE_PER_POSSESSION = 0.012;
@@ -403,17 +375,12 @@ export const TRANSITION_FREE_THROW_SHARE = 0.26;
 // still there when a shot goes up elsewhere. [design] 1-4 seconds.
 export const TOUCH_SCRAMBLE_SECONDS = 2.5;
 
-// Transition possession timing, in seconds. Half-court time comes from the
-// running clock in the touch loop below.
-export const TRANSITION_POSSESSION_TIME_MIN = 3;
-export const TRANSITION_POSSESSION_TIME_MAX = 8;
-
 // ---------------------------------------------------------------------------
 // Lineup spacing (engine/spacing.ts). Roster construction has to matter: a
 // lineup's output should not be the bare sum of five individual ratings. The
 // spacing model derives a single CENTERED value from the four OFF-BALL players
 // on a possession (everyone except the finisher) and feeds it into two existing
-// offensive hooks (shot-mix in selectShotZone, openness in resolveShot) and one
+// offensive hooks (shot-mix in explainShotZoneSelection, openness in resolveShot) and one
 // defensive hook (mismatch resistance in selectDefender).
 //
 // Every number here is centered so that an average lineup nets ~zero effect —
@@ -460,7 +427,7 @@ export const SPACING_SPREAD = 0.0707;
 export const SPACING_CLAMP = 2.2;
 
 // --- Offensive hook coefficients (additive, centered offsets) ---
-// selectShotZone shot-mix reshape, modeled on the real Moreyball pattern: good
+// Shot-mix reshape in explainShotZoneSelection, modeled on the real Moreyball pattern: good
 // spacing opens driving lanes (rim↑) and the deterred mid-range is the donor
 // (mid↓), while threes stay flat-to-up (drive-and-kick, three↑ slightly). Poor
 // spacing packs the paint (rim↓) and pushes settle-for pull-ups (mid↑, three↓).
@@ -566,19 +533,6 @@ export const S3B1_HUNT_TERM_MAX = 1.50;
 // maximum raw weight. Sane range (0, 0.5]; 0.10 keeps all defenders reachable.
 export const S3B1_DEFENDER_MIN_WEIGHT = 0.10;
 
-// ---------------------------------------------------------------------------
-// Possession ball-movement chain.
-//
-// A possession can develop through additional actions before it ends: an initial
-// action creates an advantage (a beaten/pressured primary, a committed help
-// defender, a double-team) and the offense relocates the ball to exploit it.
-// Quality is keyed to the ADVANTAGE STATE, never the raw pass count.
-// ---------------------------------------------------------------------------
-
-// Hard bound on EXTRA actions after the initial one (initial + up to 2 = 3 total
-// actions). Never exceed.
-export const MAX_EXTRA_PASSES = 2;
-
 // Minimum per-player base weight in selectPrimaryPlayer. estimateUsageRate
 // already floors usageRate at 0.10, so this only fires on pathological
 // posWeight * skillFit combinations. Must be > 0 to keep weightedChoice sane.
@@ -598,70 +552,9 @@ export const PLAY_TYPE_SYSTEM_MODIFIER_STRENGTH = 0.25;
 export const PLAY_TYPE_POSITION_MODIFIER_STRENGTH = 0.25;
 export const PLAY_TYPE_SITUATION_MODIFIER_STRENGTH = 0.25;
 
-// Base probability the ball moves to a teammate after an action of this type,
-// i.e. how much this action tends to generate a pass-to-a-finisher rather than a
-// self-created shot. Seeded from realistic assisted-make rates; the league
-// assist total (~26/team/game) is the binding constraint that pins these. 0-1.
-export const PLAY_TYPE_PASS_RATE: Record<PlayType, number> = {
-  isolation: 0.29,
-  pick_and_roll: 0.79,
-  post_up: 0.39,
-  spot_up: 0.47,    // a spot-up that re-swings; lower than the assisted-make rate
-  transition: 0.69,
-  cut: 0.53,
-  off_screen: 0.79,
-  handoff: 0.75,
-  putback: 0.07,
-};
-
-// Pass-probability modulation, all CENTERED so an average possession lands on the
-// play-type base above. Passing/IQ above the ~40 average raises it; better
-// spacing opens passing lanes; a pressured or doubled primary gives it up more.
-export const PASS_PROB_PASSING_COEF = 0.0045; // per rating-point of (passing+offIQ)/2 above 40
-export const PASS_PROB_SPACING_COEF = 0.05;   // per unit of centered spacing z-score
-export const PASS_PROB_PRESSURE_COEF = 0.9;   // per unit of (contestBonus) pressure
 // A double-team is, by definition, two-on-the-ball — it almost always forces the
 // kick-out. This is the real-kick-out replacement for the old assist-rate fudge.
 export const DOUBLE_TEAM_PASS_PROB = 0.90;
-
-// Per-pass shot-clock cost (a couple of seconds each) and the floor on the
-// initial create segment, so a chain can't claim zero time up front. Seconds.
-export const PASS_TIME_MIN = 2;
-export const PASS_TIME_MAX = 3;
-export const MIN_CREATE_TIME = 2;
-
-// Per-pass bad-pass turnover risk. Deliberately SMALL: it is the per-pass cost
-// that (with the clock cost) keeps mildly-+EV ball movement net-neutral, but it
-// must not be cranked to chase the efficiency target. Centered on passer skill
-// and the best defender's hands. Realistic per-pass bad-pass/steal risk ~1-3%.
-export const PASS_TURNOVER_BASE = 0.003;
-export const PASS_TURNOVER_SKILL_COEF = 0.05; // per (passing+offIQ)/2 normalized about 0.5
-export const PASS_TURNOVER_STEAL_COEF = 0.05; // per best-defender steal normalized about 0.5
-export const PASS_TURNOVER_DT_MULT = 1.7;     // a kick-out out of a double-team is riskier
-export const PASS_TURNOVER_MIN = 0.002;
-export const PASS_TURNOVER_MAX = 0.03;
-
-// Advantage creation. Absent a double-team, a drive-type initial action (rim
-// pressure / collapsing the defense) creates an exploitable advantage more often
-// than a stationary one. Probabilities.
-export const ADVANTAGE_DRIVE_PROB = 0.45;     // iso/PnR/post/cut/transition: a real drive draws help
-export const ADVANTAGE_NONDRIVE_PROB = 0.15;  // spot_up/off_screen/handoff: less collapse
-// A no-advantage reset/swing pass occasionally manufactures a fresh advantage
-// (the extra ball-reversal beats a rotating defense).
-export const ADVANTAGE_CREATE_PROB = 0.10;
-// After an advantage is cashed the defense usually recovers; only sometimes does
-// it persist into a second exploit (a genuine drive-and-kick-and-swing).
-export const ADVANTAGE_PERSIST_PROB = 0.30;
-
-// Shot-quality bonus (additive to make probability) for a pass that CASHES an
-// advantage. Diminishing returns and a hard ceiling, so exploiting an advantage
-// twice does not stack into an unrealistically perfect look. A no-advantage pass
-// gets NONE of this. On perimeter shots the bonus is further scaled by the
-// finisher's shooting (an open look is only good if he can punish it). ~0.03-0.07
-// is the realistic swing in make probability from a clean advantage.
-export const ADVANTAGE_SHOT_BONUS = 0.072;     // first cash
-export const ADVANTAGE_BONUS_DIMINISH = 0.45;  // multiplier on a second cash
-export const ADVANTAGE_BONUS_CEIL = 0.090;     // hard ceiling on the accumulated bonus
 
 // The advantage a pass cashes is only a genuinely OPEN look if the floor is
 // spaced: a kick-out into a packed paint finds a help defender already recovering,
@@ -986,6 +879,42 @@ export const TOUCH_OPEN_CROWD = -3;
 // contested. [measured] About 0.8 shooting fouls per team-game within 3 seconds
 // of 10.8 offensive rebounds, near 21% of unblocked misses. Sane range 0.1-1.
 export const TOUCH_PUTBACK_FOUL_MULT = 0.25;
+
+// --- Fast breaks (S4.5a). A break is played in the same loop: the player who won
+// the ball pushes it, throws it ahead or hands it to a guard, and the defense is
+// not set yet. No free source times any of this, so all of it is [design] unless
+// marked. `near` is a ball won away from the rim it was attacking, so close to
+// half court; `far` is one won in the paint: a rebound, or a steal in there.
+
+// Seconds after the ball is won when the defense is set, whatever has happened,
+// and the possession goes on in the half court. Sane range 5-9.
+export const TOUCH_BREAK_SECONDS = 7;
+// Bringing it over half court on the run. Sane range 0.5-4.5.
+export const TOUCH_PUSH_SECONDS = { near: [0.6, 1.8], far: [1.8, 3.4] } as const;
+// How far behind the defense starts; otherwise it is level. Sane range 0-1 each.
+export const TOUCH_BREAK_START = { near: { beaten: 0.55, half: 0.35 }, far: { beaten: 0.25, half: 0.45 } } as const;
+// Every so many seconds the defense gets back a level. Sane range 1-4.
+export const TOUCH_BREAK_FADE_SECONDS = 2.5;
+// Chance the player with the ball is picked up by whoever is nearest instead of
+// their own man. Those two trades of men last for the possession. Sane range 0-0.6.
+export const TOUCH_BREAK_TRADE_CHANCE = { near: 0.35, far: 0.2 } as const;
+// Starting weights on the run, on the scale of TOUCH_BASE_WEIGHT. In the
+// backcourt: push it, hand it to a guard, throw it ahead. Over half court: shoot,
+// attack, pass, or stop and wait for the others. Sane range 0.1-30 each.
+export const TOUCH_BREAK_WEIGHT = { push: 6, outlet: 6, ahead: 1.5, shoot: 1.2, drive: 5, pass: 2.5, hold: 1.5 } as const;
+// A look for the player the break is for, and for someone running to the rim, for
+// a player who runs at the league average rate (pool mean, 582 players). Sane range 0.2-5.
+export const TOUCH_BREAK_TARGET_MULT = 1.5;
+export const TOUCH_BREAK_PAINT_MULT = 1;
+export const TOUCH_RUN_TENDENCY_MEAN = 0.206;
+// Playing fast loses the ball more often, and fewer defenders are back to help.
+// Sane ranges 0.8-2.5, 0.2-1.
+export const TOUCH_BREAK_LOSS_MULT = 1.3;
+export const TOUCH_BREAK_HELP_MULT = 0.6;
+// A shot or drive that starts this soon after the catch is a spot-up, when plays
+// are labelled. [design], from the NBA's catch-and-shoot limit. For reporting
+// only, and fixed for S4.5: never move it to change the mix.
+export const SPOT_UP_SECONDS = 2;
 
 // SUPERSEDED: coarse hand-set league averages, kept only for reference. The
 // calibration oracle is now the derived TARGETS table in

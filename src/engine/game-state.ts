@@ -4,8 +4,9 @@ import { SeededRNG } from '@/lib/rng';
 import { ClockState } from './clock';
 
 /**
- * Where a half-court possession picks up after an offensive rebound or a
- * non-penalty foul. Ignored once possessionNumber moves on.
+ * Where a possession picks up after an offensive rebound or a non-penalty foul,
+ * or where the next one starts after a steal or a defensive rebound. Ignored once
+ * possessionNumber moves on.
  */
 export interface TouchCarry {
   possessionNumber: number;
@@ -13,12 +14,16 @@ export interface TouchCarry {
   start: BallLocation;
   /** Who starts with the ball; unset means choose one. */
   handlerId?: string;
+  /** Set when the ball was just won live, so a break can start from there: true from deep in the paint. */
+  far?: boolean;
 }
 
 export interface Coverage {
   possessionNumber: number;
   men: Map<string, string>;
   doubleDecided: boolean;
+  /** The possession began as a break, whatever it has become since. */
+  beganAsBreak: boolean;
   /** Game clock when each player, on either team, was last in the paint. */
   inside: Map<string, number>;
   /** Game clock when each defender last left their man to help. */
@@ -67,7 +72,7 @@ export interface GameState {
   homeMomentum: number; // live hot/cold swing, decays each possession
   awayMomentum: number;
   /**
-   * Optional diagnostic hook: chain provenance for each resolved shot.
+   * Optional diagnostic hook: how each shot came about, for each resolved shot.
    * Read-only — consumes no randomness, never persisted, never read by a
    * simulation decision path. Wired from the GameDiagObserver in index.ts.
    */
@@ -81,7 +86,7 @@ export interface GameState {
     made: boolean;
     assisted: boolean;
     emittedPlayType: PlayType;
-    /** The exact selectShotZone inputs for this shot (shooter = finisher,
+    /** The exact explainShotZoneSelection inputs for this shot (shooter = finisher,
      * play type = terminalPlayType), so read-only diagnostics can reproduce
      * the zone-weight stages offline (S2c2-R decomposition). */
     shooterId: string;
@@ -89,7 +94,7 @@ export interface GameState {
     zoneRimDeterrence: number;
     zoneSpacing: number;
   }) => void;
-  /** One call per half-court decision: what the handler believed and did. */
+  /** One call per decision: what the handler believed and did. */
   diagDecision?: (info: {
     possessionNumber: number;
     handlerId: string;
@@ -117,6 +122,15 @@ export interface PossessionResult {
 /** The same possession goes on, starting from here. */
 export function carryPossession(state: GameState, start: BallLocation, handlerId?: string): void {
   state.touch = { possessionNumber: state.possessionNumber, start, handlerId };
+}
+
+/** The other team has just won a live ball: where a break of theirs would start, and who has it. */
+export function winBall(state: GameState, winnerId: string, lostAt: BallLocation): void {
+  state.touch = {
+    possessionNumber: state.possessionNumber + 1, handlerId: winnerId, far: lostAt === 'paint',
+    // One team's backcourt is the other's front court.
+    start: lostAt === 'backcourt' ? 'perimeter' : 'backcourt',
+  };
 }
 
 // --- Writing events ---------------------------------------------------------
