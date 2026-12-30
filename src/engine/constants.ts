@@ -538,11 +538,14 @@ export const S3B1_DEFENDER_MIN_WEIGHT = 0.10;
 // posWeight * skillFit combinations. Must be > 0 to keep weightedChoice sane.
 export const PRIMARY_PLAYER_MIN_WEIGHT = 0.01;
 
-// Production selector knobs. TransitionFreq is an unconditional possession share;
-// this denominator converts it to a probability conditional on the existing
-// steal/live-rebound transition precursor gate (32.8% of possessions over 1,200
-// games, once dead balls stopped counting). Re-measure if that upstream gate changes.
-export const TRANSITION_ELIGIBLE_RATE = 0.33;
+// Turns a lineup's transitionFreq, its share of plays in transition, into the
+// chance it runs when it can: after a steal or a live defensive rebound, 31% of
+// possessions. [measured] on 1,200 games of seed 2026, so that plays which end on
+// a break are the same share of all plays as the lineups' average transitionFreq
+// (19.7%). It is below 31% because only about seven breaks in ten end before the
+// defense is set. Was 0.33 before S4.5a. Not a tuning knob: re-measure it if
+// steals, rebounds or the length of a break change a lot, and only then.
+export const TRANSITION_ELIGIBLE_RATE = 0.247;
 // A tiny finite floor keeps malformed-but-valid zero-frequency vectors safe for
 // weightedChoice without creating meaningful mass in a category with no signal.
 export const PLAY_TYPE_SELECTOR_MIN_WEIGHT = 0.0001;
