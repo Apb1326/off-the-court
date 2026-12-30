@@ -1,6 +1,7 @@
 import { Advantage, PlayType, ShotZone, TurnoverType } from '@/models/game';
 import type { Position } from '@/models/player';
 import type { RuntimeMatchupBucket } from '@/data/nba/position-mapping';
+import type { MissKind } from './rebound';
 
 export const QUARTER_LENGTH_SECONDS = 720; // 12 minutes
 export const SHOT_CLOCK_SECONDS = 24;
@@ -344,15 +345,63 @@ export const INJURY_INGAME_EXIT_MAX_SEC = 2640;
 // empty, checkSubstitutions no-ops, and those 5 would play all 48 minutes.
 export const INJURY_MIN_HEALTHY_ROSTER = 8;
 
-// Rebounding. Tuned so team OREB lands on the real 11.04/team-game with the
-// player-credited ORB rate near the real 25.2% ORB/(ORB+DRB)
-// (2023-24..2025-26 box_advanced — docs/LEAGUE_TARGETS.md).
-export const BASE_OFFENSIVE_REBOUND_RATE = 0.25;
+// ---------------------------------------------------------------------------
+// Rebounds (S4.5a, src/engine/rebound.ts). One draw over the ten players on the
+// floor. [measured] figures come from the 2023-24 to 2025-26 play-by-play behind
+// docs/TOUCH_TARGETS.md, "Rebounds". The league's kinds of miss are by distance
+// and the engine's by zone, so short and long midrange match only roughly.
 
-// Share of rebounds that are uncredited "team rebounds" (ball out of bounds,
-// kicked, etc.). Without this, every miss becomes a player rebound and team
-// totals run ~3/game above the real ~43.
-export const TEAM_REBOUND_RATE = 0.05;
+// How strongly a player's chance follows their rebounding rating, per 40 points,
+// in the exponent. [measured] A Poisson fit of 427 players' rebounds of each kind
+// per minute on rebounding, athleticism, height and three-point rate, before
+// tuning, gave 2.4/2.3/2.4/1.8/1.2/1.8 for the offense and 1.6/1.6/1.4/1.1/0.5/1.9
+// for the defense, in this order. The values here are up to 0.4 higher, because a
+// good rebounder also takes boards from teammates. Sane range 0-3.
+export const REBOUND_SKILL: Record<'offense' | 'defense', Record<MissKind, number>> = {
+  offense: { rim: 2.7, short: 2.6, long: 2.7, three: 2.2, blocked: 1.4, freeThrow: 1.9 },
+  defense: { rim: 1.5, short: 1.5, long: 1.35, three: 1.15, blocked: 0.55, freeThrow: 1.9 },
+};
+// Athleticism, per 40 points. [measured] The same fits: 0.5 over all offensive
+// rebounds and -0.2 to 0 over defensive ones, held at zero here. Sane range 0-1.
+export const REBOUND_ATHLETICISM = { offense: 0.5, defense: 0 } as const;
+// Height past the league mean, per inch. [measured] Little is left once the rating
+// is known: 0.01 to 0.02. Sane range 0-0.1.
+export const REBOUND_HEIGHT = 0.015;
+// What someone away from the rim keeps of their chance: long misses come out to
+// them. [design] Sane range 0.1-1.
+export const REBOUND_AWAY: Record<MissKind, number> = {
+  rim: 0.35, short: 0.4, long: 0.5, three: 0.7, blocked: 0.6, freeThrow: 0.5,
+};
+// An attacker who takes this share of their shots from three is never near the
+// rim unless the play took them there. [design] 0.5-1; the pool averages 0.42.
+export const REBOUND_THREE_RATE_AWAY = 0.8;
+// How far inside their man a defender stands, 0 beside them and 1 at the rim. [design] 0-0.8.
+export const REBOUND_DEFENDER_INSIDE = 0.35;
+// What boxing out leaves an attacker. One whose defender went to help is not boxed out. [design] 0.3-1.
+export const REBOUND_BOXED_OUT = 0.6;
+// How hard the offense goes after each kind, against a defense already in place.
+// [design] Set so its share of live rebounds matches the [measured] 37.6, 32.3,
+// 24.0, 25.3 and 41.1% (free throws 13%). Sane range 0.1-3.
+export const REBOUND_OFFENSE_EDGE: Record<MissKind, number> = {
+  rim: 0.90, short: 0.62, long: 0.38, three: 0.48, blocked: 0.66, freeThrow: 0.20,
+};
+// Team rebounds: the ball goes out of bounds, or a foul is called in the scramble.
+// Shares of all live rebounds of that kind. [measured]
+export const REBOUND_TEAM_SHARE: Record<MissKind, { offense: number; defense: number }> = {
+  rim: { offense: 0.039, defense: 0.035 }, short: { offense: 0.040, defense: 0.035 }, long: { offense: 0.042, defense: 0.035 },
+  three: { offense: 0.046, defense: 0.055 }, blocked: { offense: 0.194, defense: 0.062 }, freeThrow: { offense: 0.028, defense: 0.029 },
+};
+// How many of those are loose-ball fouls by the other side, blocks apart (they
+// have almost none). [measured] 0.66 and 0.44 per team-game, over 1.82 offensive
+// and 1.91 defensive team rebounds of shots that were not blocked.
+export const LOOSE_BALL_FOUL_SHARE = { byDefense: 0.36, byOffense: 0.23 } as const;
+// A break off a missed free throw, against one off a missed shot: everyone is
+// lined up and nobody is running. [measured] 8.6% of those defensive rebounds led
+// to a shot within 7 seconds, against 33%.
+export const TRANSITION_FREE_THROW_SHARE = 0.26;
+// How long someone who was in the paint, or a defender who left their man, is
+// still there when a shot goes up elsewhere. [design] 1-4 seconds.
+export const TOUCH_SCRAMBLE_SECONDS = 2.5;
 
 // Transition possession timing, in seconds. Half-court time comes from the
 // running clock in the touch loop below.
@@ -858,10 +907,10 @@ export const TOUCH_CARE_MULT_MIN = 0.4;
 export const TOUCH_CARE_MULT_MAX = 1.8;
 
 // --- Fouls away from a shot (S4.4), per action. [design] split, sized so that
-// with transition they total the [measured] 7.05 per team-game. That includes
-// loose-ball fouls (1.24), which belong to rebounds and move there in S4.5.
-// Sane range 0-0.05 each.
-export const TOUCH_FOUL_CHANCE = { hold: 0.0068, drive: 0.024, pass: 0.0088 } as const;
+// with loose-ball fouls, which come with rebounds since S4.5a, they total the
+// [measured] 7.05 per team-game. The `pass` rate, for fouls away from the ball,
+// carried the loose-ball ones until then. Sane range 0-0.05 each.
+export const TOUCH_FOUL_CHANCE = { hold: 0.0068, drive: 0.024, pass: 0.0026 } as const;
 // A smart defender fouls less, per 40 points of defensiveIQ. Sane range 0-1.
 export const TOUCH_FOUL_IQ_COEF = 0.4;
 

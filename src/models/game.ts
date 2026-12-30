@@ -138,6 +138,7 @@ export interface PlayByPlayEvent {
   shotMade?: boolean;
   points?: number;
 
+  /** On a missed shot, or on the event that holds free throws whose last one missed. No player on a team rebound. */
   reboundPlayerId?: string;
   reboundType?: 'offensive' | 'defensive';
 
@@ -174,6 +175,10 @@ export interface PlayByPlayEvent {
   doubleTeam?: true;
   /** Fouls only: committed away from the ball, on primaryPlayerId. */
   offBall?: true;
+  /** Fouls only: in the scramble for the last miss. The rebound was a team rebound for this team. */
+  looseBall?: true;
+  /** Ends a play that belongs to no play type, so counts of play types leave it out. */
+  miscPlay?: true;
 
   homeScore: number;
   awayScore: number;

@@ -11,6 +11,7 @@ import {
   VERSATILITY_HUNT_COEF,
   PRIMARY_PLAYER_MIN_WEIGHT,
   TRANSITION_ELIGIBLE_RATE,
+  TRANSITION_FREE_THROW_SHARE,
   PLAY_TYPE_SELECTOR_MIN_WEIGHT,
   PLAY_TYPE_SYSTEM_MODIFIER_STRENGTH,
   PLAY_TYPE_POSITION_MODIFIER_STRENGTH,
@@ -489,12 +490,14 @@ export function checkTransitionOpportunity(
   offensivePlayers: Player[],
   previousPossessionWasTurnover: boolean,
   previousPossessionWasLongRebound: boolean,
+  previousPossessionWasFreeThrowRebound: boolean,
   rng: SeededRNG,
 ): boolean {
-  if (!previousPossessionWasTurnover && !previousPossessionWasLongRebound) {
+  if (!previousPossessionWasTurnover && !previousPossessionWasLongRebound && !previousPossessionWasFreeThrowRebound) {
     return false;
   }
-  return rng.nextBool(getTransitionOpportunityChance(offensivePlayers));
+  return rng.nextBool(getTransitionOpportunityChance(offensivePlayers)
+    * (previousPossessionWasFreeThrowRebound ? TRANSITION_FREE_THROW_SHARE : 1));
 }
 
 export function getTransitionOpportunityChance(offensivePlayers: Player[]): number {

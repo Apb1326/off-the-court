@@ -272,7 +272,9 @@ export function resolveShot(
 /**
  * Points a shot is worth before it is taken, with the same terms resolveShot
  * rolls against: contest odds, blocks, makes, fouls and free throws. A miss
- * keeps the chance of an offensive rebound, worth `secondChance` points.
+ * keeps the chance of an offensive rebound, worth `secondChance` points: one
+ * figure off the rim, another after a block. Rebounds of missed free throws are
+ * left out; the offense wins about 0.3 a game.
  */
 export function expectedShotPoints(
   shooter: Player,
@@ -283,7 +285,7 @@ export function expectedShotPoints(
   playType: PlayType,
   shooterForm: number,
   ctx: ShotContext,
-  secondChance: number,
+  secondChance: { miss: number; block: number },
 ): number {
   const ft = freeThrowProbability(shooter, shooterFatigue);
   const worth = POINTS_BY_ZONE[zone];
@@ -301,8 +303,8 @@ export function expectedShotPoints(
     const foulOnMake = shootingFoulProbability(shooter, zone, true, level, ctx);
     const foulOnMiss = shootingFoulProbability(shooter, zone, false, level, ctx);
     const unblocked = make * (worth + foulOnMake * ft)
-      + (1 - make) * (foulOnMiss * worth * ft + (1 - foulOnMiss) * secondChance);
-    value += odds[i] * ((1 - block) * unblocked + block * secondChance);
+      + (1 - make) * (foulOnMiss * worth * ft + (1 - foulOnMiss) * secondChance.miss);
+    value += odds[i] * ((1 - block) * unblocked + block * secondChance.block);
   }
   return value;
 }
@@ -315,17 +317,26 @@ export function freeThrowProbability(shooter: Player, shooterFatigue: number): n
   ));
 }
 
+export interface FreeThrows {
+  made: number;
+  attempted: number;
+  /** The last one missed, so the ball may be live. */
+  lastMissed: boolean;
+}
+
 export function resolveFreeThrows(
   shooter: Player,
   shooterFatigue: number,
   attempts: number,
   rng: SeededRNG,
-): { made: number; attempted: number } {
+): FreeThrows {
   const ftPct = freeThrowProbability(shooter, shooterFatigue);
 
   let made = 0;
+  let lastMissed = false;
   for (let i = 0; i < attempts; i++) {
-    if (rng.nextBool(ftPct)) made++;
+    lastMissed = !rng.nextBool(ftPct);
+    if (!lastMissed) made++;
   }
-  return { made, attempted: attempts };
+  return { made, attempted: attempts, lastMissed };
 }

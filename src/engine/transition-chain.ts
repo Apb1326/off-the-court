@@ -12,6 +12,7 @@ import { DefensivePressure, shouldDoubleTeam } from './defense';
 import { computeSpacing, openManWeight } from './spacing';
 import { GameState, PossessionResult, addTurnoverStats, appendEvent, createEvent, updateState } from './game-state';
 import { finishShot } from './shot-outcome';
+import { Boards, USUAL_SPOTS } from './rebound';
 import {
   TRANSITION_POSSESSION_TIME_MIN, TRANSITION_POSSESSION_TIME_MAX,
   SPACING_OPENNESS_COEF, MAX_EXTRA_PASSES, PLAY_TYPE_PASS_RATE, PASS_PROB_PASSING_COEF, PASS_PROB_SPACING_COEF,
@@ -293,6 +294,7 @@ export function playTransitionChain(state: GameState, input: ChainInput): Posses
 
   return finishShot(state, {
     finisher, finisherFatigue, finisherDefender, shotZone, shotResult, shotClockState, eventPlayType, assister,
+    boards: new Boards(offPlayers, defPlayers, state.fatigue, state.matchups), spots: USUAL_SPOTS,
   }, offPlayers, defPlayers, isHome);
 }
 

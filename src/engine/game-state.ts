@@ -15,6 +15,16 @@ export interface TouchCarry {
   handlerId?: string;
 }
 
+export interface Coverage {
+  possessionNumber: number;
+  men: Map<string, string>;
+  doubleDecided: boolean;
+  /** Game clock when each player, on either team, was last in the paint. */
+  inside: Map<string, number>;
+  /** Game clock when each defender last left their man to help. */
+  helped: Map<string, number>;
+}
+
 export interface GameState {
   clock: ClockState;
   possessionTeamId: string;
@@ -39,9 +49,21 @@ export interface GameState {
    * Who guards whom during this possession: the plan above, plus any switch made
    * since. Reset when the possession changes.
    */
-  coverage?: { possessionNumber: number; men: Map<string, string>; doubleDecided: boolean };
+  coverage?: Coverage;
   previousPossessionTurnover: boolean;
   previousPossessionLongRebound: boolean;
+  /** The other team rebounded a missed free throw, with everyone lined up: a break is possible but rare. */
+  previousPossessionFreeThrowRebound: boolean;
+  /**
+   * A foul called while a miss was in the air. The next call tells it before
+   * anything else, with no time passing, and nobody is substituted until then.
+   */
+  looseBallFoul?: { fouler: Player; fouled: Player };
+  /**
+   * Set by the game loop, which knows the bench: if this foul was the player's
+   * sixth and someone can come on, swap them now and return the replacement.
+   */
+  replaceFouledOut?: (state: GameState, foulerId: string) => Player | undefined;
   homeMomentum: number; // live hot/cold swing, decays each possession
   awayMomentum: number;
   /**

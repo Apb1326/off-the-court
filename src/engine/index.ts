@@ -6,9 +6,9 @@ import { ClockState, initClock, isEndOfPeriod, nextPeriod, isRegulationOver, res
 import { accumulateFatigue, recoverFatigue } from './fatigue';
 import { GameState, simulatePossession } from './possession';
 import { PlayTypeSelectionFactor } from './play-types';
-import { checkSubstitutions, findBestReplacement } from './substitution';
+import { SubstitutionAction, checkSubstitutions, findBestReplacement } from './substitution';
 import { StatsAccumulator } from './stats-accumulator';
-import { POINTS_BY_ZONE } from './constants';
+import { MAX_FOULS, POINTS_BY_ZONE } from './constants';
 
 // ---------------------------------------------------------------------------
 // Diagnostic observer — OPTIONAL and disabled by default. Read-only: consumes
@@ -39,6 +39,7 @@ export interface GameDiagObserver {
     isTransitionOpportunity: boolean;
     previousPossessionWasTurnover: boolean;
     previousPossessionWasLongRebound: boolean;
+    previousPossessionWasFreeThrowRebound: boolean;
     transitionChance: number;
     breakdown: ReadonlyArray<PlayTypeSelectionFactor>;
   }) => void;
@@ -166,6 +167,7 @@ export function simulateGame(
     matchups: new Map(),
     previousPossessionTurnover: false,
     previousPossessionLongRebound: false,
+    previousPossessionFreeThrowRebound: false,
     homeMomentum: 0,
     awayMomentum: 0,
     diagShot: diag?.onShot,
@@ -178,6 +180,49 @@ export function simulateGame(
   let totalGameSeconds = 0;
   let lastClockValue = gameState.clock.gameClock;
 
+  /** Give everyone the time played since this last ran: minutes and tiredness on the floor, rest on the bench. */
+  const creditTime = (state: GameState) => {
+    const elapsed = lastClockValue - state.clock.gameClock;
+    lastClockValue = state.clock.gameClock;
+    if (elapsed <= 0) return;
+    totalGameSeconds += elapsed;
+
+    // Add minutes to on-court players
+    const minutesElapsed = elapsed / 60;
+    for (const id of [...state.homeLineup, ...state.awayLineup]) {
+      stats.addMinutes(id, minutesElapsed);
+    }
+
+    // Recover bench fatigue
+    for (const id of [...homeBench, ...awayBench]) {
+      const current = state.fatigue.get(id) ?? 0;
+      state.fatigue.set(id, recoverFatigue(current, minutesElapsed));
+    }
+
+    // Accumulate on-court fatigue
+    for (const id of [...state.homeLineup, ...state.awayLineup]) {
+      const player = playerMap.get(id);
+      if (player) {
+        const current = state.fatigue.get(id) ?? 0;
+        state.fatigue.set(id, accumulateFatigue(current, player));
+      }
+    }
+  };
+
+  // A sixth foul on a missed last free throw: the ball is live, so there is no
+  // dead ball to wait for. The foul itself reaches the foul map below, once, with
+  // the event that carries it.
+  gameState.replaceFouledOut = (state, foulerId) => {
+    if ((state.fouls.get(foulerId) ?? 0) + 1 < MAX_FOULS) return undefined;
+    const isHomeFouler = state.homeLineup.includes(foulerId);
+    const [team, lineup, bench] = isHomeFouler ? [homeTeam, state.homeLineup, homeBench] : [awayTeam, state.awayLineup, awayBench];
+    const playerIn = findBestReplacement(foulerId, bench, playerMap, state.fatigue, state.fouls, team.rotation);
+    if (!playerIn) return undefined;
+    creditTime(state); // the time up to the whistle was the fouler's
+    swapPlayers(state, lineup, bench, { playerOut: foulerId, playerIn }, stats);
+    return playerMap.get(playerIn);
+  };
+
   // Main game loop
   while (true) {
     // Simulate one possession
@@ -189,33 +234,7 @@ export function simulateGame(
     const result = simulatePossession(gameState, playerMap, offSystem, defSystem);
     gameState = result.state;
 
-    // Track elapsed time
-    const elapsed = lastClockValue - gameState.clock.gameClock;
-    if (elapsed > 0) {
-      totalGameSeconds += elapsed;
-
-      // Add minutes to on-court players
-      const minutesElapsed = elapsed / 60;
-      for (const id of [...gameState.homeLineup, ...gameState.awayLineup]) {
-        stats.addMinutes(id, minutesElapsed);
-      }
-
-      // Recover bench fatigue
-      for (const id of [...homeBench, ...awayBench]) {
-        const current = gameState.fatigue.get(id) ?? 0;
-        gameState.fatigue.set(id, recoverFatigue(current, minutesElapsed));
-      }
-
-      // Accumulate on-court fatigue
-      for (const id of [...gameState.homeLineup, ...gameState.awayLineup]) {
-        const player = playerMap.get(id);
-        if (player) {
-          const current = gameState.fatigue.get(id) ?? 0;
-          gameState.fatigue.set(id, accumulateFatigue(current, player));
-        }
-      }
-    }
-    lastClockValue = gameState.clock.gameClock;
+    creditTime(gameState);
 
     // Process every event this call added: holds, drives and passes, then the
     // terminal event. Momentum decays each time it runs, so it moves once per call, off
@@ -241,8 +260,9 @@ export function simulateGame(
 
     diag?.onPossession?.(gameState.homeMomentum, gameState.awayMomentum);
 
-    // Substitutions on dead balls
-    if (result.isDeadBall) {
+    // Substitutions on dead balls. A loose-ball foul still to be told has to find
+    // the same ten players, so the check waits for it.
+    if (result.isDeadBall && !gameState.looseBallFoul) {
       const starterOutSubs = processSubstitutions(
         gameState, homeTeam, awayTeam, playerMap,
         homeBench, awayBench, stats, totalGameSeconds,
@@ -290,6 +310,9 @@ export function simulateGame(
       lastClockValue = next.gameClock;
       gameState.previousPossessionTurnover = false;
       gameState.previousPossessionLongRebound = false;
+      gameState.previousPossessionFreeThrowRebound = false;
+      gameState.looseBallFoul = undefined;
+      gameState.touch = undefined;
 
       // Reset team fouls for new quarter (regular quarters)
       if (next.quarter <= 4) {
@@ -396,6 +419,18 @@ function determineFirstPossession(
   return rng.nextBool(homeChance) ? homeCenter.teamId : awayCenter.teamId;
 }
 
+/** One player off, one on: the lineup, the bench and plus-minus together. */
+function swapPlayers(state: GameState, lineup: string[], bench: string[], { playerOut, playerIn }: SubstitutionAction, stats: StatsAccumulator): void {
+  stats.recordExit(playerOut, state.homeScore, state.awayScore, state.homeTeamId);
+  const idx = lineup.indexOf(playerOut);
+  if (idx < 0) return;
+  lineup[idx] = playerIn;
+  bench.push(playerOut);
+  const benchIdx = bench.indexOf(playerIn);
+  if (benchIdx >= 0) bench.splice(benchIdx, 1);
+  stats.recordEntry(playerIn, state.homeScore, state.awayScore);
+}
+
 function processSubstitutions(
   state: GameState,
   homeTeam: Team,
@@ -427,15 +462,7 @@ function processSubstitutions(
   );
   for (const sub of homeSubs) {
     if (homeTeam.rotation.starters.includes(sub.playerOut)) starterOutSubs++;
-    stats.recordExit(sub.playerOut, state.homeScore, state.awayScore, state.homeTeamId);
-    const idx = state.homeLineup.indexOf(sub.playerOut);
-    if (idx >= 0) {
-      state.homeLineup[idx] = sub.playerIn;
-      homeBench.push(sub.playerOut);
-      const benchIdx = homeBench.indexOf(sub.playerIn);
-      if (benchIdx >= 0) homeBench.splice(benchIdx, 1);
-      stats.recordEntry(sub.playerIn, state.homeScore, state.awayScore);
-    }
+    swapPlayers(state, state.homeLineup, homeBench, sub, stats);
   }
 
   // Away subs
@@ -446,15 +473,7 @@ function processSubstitutions(
   );
   for (const sub of awaySubs) {
     if (awayTeam.rotation.starters.includes(sub.playerOut)) starterOutSubs++;
-    stats.recordExit(sub.playerOut, state.homeScore, state.awayScore, state.homeTeamId);
-    const idx = state.awayLineup.indexOf(sub.playerOut);
-    if (idx >= 0) {
-      state.awayLineup[idx] = sub.playerIn;
-      awayBench.push(sub.playerOut);
-      const benchIdx = awayBench.indexOf(sub.playerIn);
-      if (benchIdx >= 0) awayBench.splice(benchIdx, 1);
-      stats.recordEntry(sub.playerIn, state.homeScore, state.awayScore);
-    }
+    swapPlayers(state, state.awayLineup, awayBench, sub, stats);
   }
 
   return starterOutSubs;
@@ -522,7 +541,7 @@ function recordEventStats(stats: StatsAccumulator, event: PlayByPlayEvent): void
       if (event.freeThrowsAttempted) {
         stats.recordFreeThrows(event.primaryPlayerId, event.freeThrowsMade ?? 0, event.freeThrowsAttempted);
       }
-      break;
+      break; // a rebound of the free throw is recorded below
 
     case 'missed_shot':
       if (event.shotZone) {
@@ -530,9 +549,6 @@ function recordEventStats(stats: StatsAccumulator, event: PlayByPlayEvent): void
       }
       if (event.blockPlayerId) {
         stats.recordBlock(event.blockPlayerId);
-      }
-      if (event.reboundPlayerId && event.reboundType) {
-        stats.recordRebound(event.reboundPlayerId, event.reboundType);
       }
       break;
 
@@ -561,5 +577,10 @@ function recordEventStats(stats: StatsAccumulator, event: PlayByPlayEvent): void
     case 'drive':
     case 'end_of_period':
       break;
+  }
+
+  // Off a missed shot, or off a missed last free throw on any event that holds the trip.
+  if (event.reboundPlayerId && event.reboundType) {
+    stats.recordRebound(event.reboundPlayerId, event.reboundType);
   }
 }

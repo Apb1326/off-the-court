@@ -1,10 +1,11 @@
 import { Player } from '@/models/player';
-import { PlayByPlayEvent, PlayType } from '@/models/game';
+import { BallLocation, PlayByPlayEvent, PlayType } from '@/models/game';
 import { ClockState, resetShotClock } from './clock';
 import { OFFENSE_KEEPS_BALL_SHOT_CLOCK, TEAM_FOUL_BONUS_THRESHOLD } from './constants';
 import {
   GameState, PossessionResult, addFoulStat, addFreeThrowStats, addScore, addTeamFoul, carryPossession, createEvent, updateState,
 } from './game-state';
+import { afterFreeThrows } from './live-ball';
 import { resolveFreeThrows } from './shot';
 
 export interface NonShootingFoul {
@@ -17,6 +18,10 @@ export interface NonShootingFoul {
   /** How it happened, such as "reaching in on". */
   how?: string;
   touch?: Partial<PlayByPlayEvent>;
+  offense: Player[];
+  defense: Player[];
+  /** Where the offense resumes if it keeps the ball without free throws. */
+  resumes?: BallLocation;
 }
 
 /** True when the defense's next foul this quarter sends the offense to the line. */
@@ -26,7 +31,7 @@ export function isInPenalty(state: GameState, offenseIsHome: boolean): boolean {
   return fouls + 1 >= TEAM_FOUL_BONUS_THRESHOLD;
 }
 
-/** A defensive foul away from a shot: two free throws in the penalty, otherwise the offense keeps the ball. */
+/** A foul by the team without the ball, away from a shot: two free throws in the penalty, otherwise the offense keeps the ball. */
 export function nonShootingFoul(state: GameState, foul: NonShootingFoul): PossessionResult {
   const { fouler, fouled, clock, playType, isHome, how, touch } = foul;
   const name = (p: Player) => `${p.firstName} ${p.lastName}`;
@@ -51,10 +56,11 @@ export function nonShootingFoul(state: GameState, foul: NonShootingFoul): Posses
   addTeamFoul(ns, !isHome, state.clock.quarter);
   ns.previousPossessionTurnover = false;
   ns.previousPossessionLongRebound = false;
-  if (ft) return { state: ns, switchPossession: true, isDeadBall: true };
+  ns.previousPossessionFreeThrowRebound = false;
+  if (ft) return afterFreeThrows(ns, event, ft, fouler.id, foul.offense, foul.defense);
 
   // The offense gets at least 14 seconds back.
   if (ns.clock.shotClock < OFFENSE_KEEPS_BALL_SHOT_CLOCK) ns.clock = resetShotClock(ns.clock, false);
-  carryPossession(ns, 'perimeter');
+  carryPossession(ns, foul.resumes ?? 'perimeter');
   return { state: ns, switchPossession: false, isDeadBall: true };
 }
