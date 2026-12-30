@@ -82,28 +82,28 @@ Each touch draws a fixed set of rolls in a fixed order. A change inside one poss
 Notes for later phases:
 
 - **All phases:** `scripts/test-event-stream.ts` holds the event contract and `scripts/test-touch-loop.ts` the loop's. Pass times in transition are still counted back from the shot until S4.5.
-- **S4.4:** the engine on `main` makes 0.41 stolen passes and 7.68 strips per team-game, against 4.98 and 3.05 in the NBA. Nearly every steal comes from the single check before the chain starts.
+- **S4.4 (done):** the gate and its results are in `docs/PROJECT_STATUS.md`. `contestOdds` in `src/engine/touch/openness.ts` is the only place openness is decided.
 - **Touch definition, corrected in S4.3:** a front-court touch *begins* in the front court. A player who carries the ball over half court has one touch, and it began in the back court. Counting it that way matches the NBA's own per-player numbers (correlation 0.96, against none for the old reading).
 - **S4.5:** front-court touches include transition, so the 212.12 target cannot be judged until transition has touches. The half court alone is planned at 199 touches and 171 passes per team-game.
 - Short-midrange shots carry a jumper or paint label (`shotStyle`). The 10-foot line that defines pull-ups and catch-and-shoot cuts through that zone; 31% of its attempts are from 10 feet or more.
-- **S4.4:** fix how openness maps to the four defender-distance bands in `constants.ts` before tuning.
+- **Openness bands, fixed before S4.4 was tuned:** open is 6+ feet, lightly contested 4–6, contested 2–4, heavily contested 0–2.
 - **S4.7:** report the same-player correlations from the baseline script. Attempts, assists and blocks should reach about 0.8.
 
-### What S4.3 simplified, and who replaces it
+### What is simplified so far, and who replaces it
 
 | Stand-in today | Replaced by |
 |---|---|
-| Turnovers are a flat chance per pass, drive and hold (`TOUCH_LOSS_*`), sized to keep the team total near today's | S4.4 |
-| Matchups hold until a substitution and never switch; no help, rotation or double-team in the half court | S4.4 |
-| Advantage is one of three levels, and nobody is named as the helper who left their man | S4.4 |
-| Shooting fouls and blocks use the old shot formula, whatever led to the shot | S4.4 |
-| Shots late in the clock lose only the existing rush penalty, so they score too well and too many are taken | S4.4, then S4.7 |
+| Too many shots still come with under 7 seconds left (S4.4 made them as hard as real ones, which removed only part of it) | S4.7 |
 | The set label only nudges the primary player's first decision; a post-up or cut starts with a catch in the paint | S4.5 |
 | A teammate can catch in the paint behind a beaten defender (`TOUCH_PAINT_CATCH_MULT`) in place of real cuts and rolls | S4.5 |
 | Transition keeps the old chain: no touches, no catch times, and its old double-team code | S4.5 |
-| Up-front fouls are rolled before anyone has the ball, and always send the first player in the lineup to the line | S4.4 |
 | Usage scales shooting and receiving by its raw ratio to the five on the floor, which spreads attempts too far | S4.6 |
 | Teams do not hold for the last shot of a period | S4.6 |
+| Charges stand in for illegal screens too, so drivers commit more offensive fouls than real ones do | S4.5 |
+| Fouls away from a shot include the volume of loose-ball fouls, which belong to rebounds | S4.5 |
+| A catch in the paint draws help on the same terms as a drive, in place of post-ups and rolls | S4.5 |
+| Transition keeps its own turnover and up-front foul rates; only who gets the credit changed in S4.4 | S4.5 |
+| Defenders trade men only after help; nothing makes an offense seek a switch, and no team switches more than another by choice | S4.5 (screens), S4.6 (hunting) |
 
 **Assist rule.** Credit the last passer when the shooter releases within **2.5 seconds** of the catch, with no separate dribble limit. In the 2015-16 data, on makes where a pass to the shooter was detected, this leaves out 6.6% of assisted makes and includes 11.4% of unassisted ones, and the two errors cancel (63.7% credited against 63.8%). About one credit in ten goes to a wrong passer or an unassisted make. That balance is not proven for makes with no detected pass, so the existing assist target judges the total. Do not retune the cutoff to hit it.
 
