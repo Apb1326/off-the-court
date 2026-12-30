@@ -17,9 +17,11 @@ import { fileURLToPath } from 'node:url';
 import {
   listPbpGameIds,
   loadBoxAdvanced,
+  loadHustle,
   loadManifest,
   loadPassPairs,
   loadPbpGame,
+  loadPlayTypes,
   loadPlayers,
   loadShotContext,
   loadShotEvents,
@@ -219,6 +221,27 @@ const TURNOVER_KINDS: Record<string, string> = {
   'Shot Clock Turnover': 'tovShotClock',
 };
 
+/** Kinds of missed field goal, by the shot's listed distance. Blocked shots are their own group. */
+export const MISS_KINDS = [
+  ['short', '0-3 ft'], ['paint', '4-9 ft'], ['longTwo', 'longer twos'], ['three', 'threes'], ['blocked', 'blocked shots'],
+] as const;
+export type MissKind = (typeof MISS_KINDS)[number][0];
+const SIDES = [['off', 'Offensive'], ['def', 'Defensive']] as const;
+
+/** Shots this soon after winning the ball: event, seconds, label. */
+const AFTER = [
+  ['oreb', 3, "a player's offensive rebound"], ['steal', 4, 'a steal'], ['steal', 7, 'a steal'],
+  ['dreb', 4, "a player's defensive rebound"], ['dreb', 7, "a player's defensive rebound"],
+] as const;
+
+/** Synergy's play types, "Misc" left out of every share. */
+const SYNERGY: [key: string, label: string][] = [
+  ['Spotup', 'Spot-up'], ['Transition', 'Transition'], ['PRBallHandler', 'Pick-and-roll, ball handler'], ['Isolation', 'Isolation'],
+  ['Cut', 'Cut'], ['PRRollMan', 'Pick-and-roll, roll man'], ['Handoff', 'Handoff'], ['Postup', 'Post-up'], ['OffScreen', 'Off screen'],
+];
+
+const TOUCH_RESULTS = [['Fga', 'a shot'], ['Passes', 'a pass'], ['Tov', 'a turnover'], ['Fouls', 'a foul']] as const;
+
 /** Fixed before tuning. Anything absent here is INFORMATIONAL. */
 const TIERS: Record<string, { tier: 'ENFORCED' | 'VALIDATION'; floor: number }> = {
   'volume.frontCourtTouches': { tier: 'ENFORCED', floor: 8 },
@@ -323,6 +346,45 @@ function buildMeasures(): Measure[] {
       push('Per 36 by position', `pos.${p}.${s}`, `${names[s]}, ${p}`, 'number', ratio(`pos.${p}.${s}`, `pos.${p}.min`, 36));
     }
   }
+
+  // Rebounds, second chances, transition and play types (S4.5). All INFORMATIONAL.
+  const offenseShare = (kinds: readonly string[]) => (c: Counts) => {
+    const won = kinds.reduce((s, k) => s + get(c, `reb.${k}.off`), 0);
+    return won / (won + kinds.reduce((s, k) => s + get(c, `reb.${k}.def`), 0));
+  };
+  push('Rebounds', 'rebound.share.all', "Offense's share of live rebounds, missed field goals", 'share', offenseShare(MISS_KINDS.map(([k]) => k)));
+  for (const [k, label] of MISS_KINDS) push('Rebounds', `rebound.share.${k}`, `The same, ${label}`, 'share', offenseShare([k]));
+  push('Rebounds', 'rebound.team.off', 'Offensive team rebounds, live ball', 'number', ratio('teamReb.off', 'teamGames'));
+  push('Rebounds', 'rebound.team.def', 'Defensive team rebounds, live ball', 'number', ratio('teamReb.def', 'teamGames'));
+  push('Rebounds', 'rebound.ft.def', 'Defensive rebounds of a missed last free throw', 'number', ratio('reb.ft.def', 'teamGames'));
+  push('Rebounds', 'rebound.ft.off', 'Offensive rebounds of a missed last free throw', 'number', ratio('reb.ft.off', 'teamGames'));
+  push('Rebounds', 'rebound.looseFoul.def', 'Loose-ball fouls on a miss, by the defense', 'number', ratio('looseFoul.def', 'teamGames'));
+  push('Rebounds', 'rebound.looseFoul.off', 'Loose-ball fouls on a miss, by the offense', 'number', ratio('looseFoul.off', 'teamGames'));
+  for (const [side, sideLabel] of SIDES) {
+    for (const [k, label] of MISS_KINDS) {
+      for (const p of POSITIONS) {
+        push('Rebounds per 36 by position and kind of miss', `rebound.pos.${side}.${k}.${p}`, `${sideLabel}, ${label}, ${p}`, 'number', ratio(`reb.${k}.${side}.${p}`, `floor.${p}`, 36));
+      }
+    }
+  }
+  for (const [from, within, label] of AFTER) {
+    push('Shots soon after winning the ball', `after.${from}.${within}`, `Shots within ${within} s of ${label}`, 'number', ratio(`after.${from}.${within}`, 'teamGames'));
+  }
+  push('Shots soon after winning the ball', 'after.oreb.own', 'Within 3 s of an offensive rebound, by the rebounder', 'number', ratio('after.oreb.3.own', 'teamGames'));
+  push('Shots soon after winning the ball', 'after.oreb.fgPct', 'Within 3 s of an offensive rebound, FG%', 'share', ratio('after.oreb.3.made', 'after.oreb.3'));
+  push('Shots soon after winning the ball', 'after.oreb.ownFgPct', 'Within 3 s of an offensive rebound, by the rebounder, FG%', 'share', ratio('after.oreb.3.ownMade', 'after.oreb.3.own'));
+  push('Shots soon after winning the ball', 'after.oreb.threes', 'Within 3 s of an offensive rebound, share that are threes', 'share', ratio('after.oreb.3.threes', 'after.oreb.3'));
+  for (const [k, label] of SYNERGY) {
+    push('How plays end', `play.share.${k}`, `${label}, share of plays`, 'share', (c) => get(c, `play.${k}`) / SYNERGY.reduce((s, [x]) => s + get(c, `play.${x}`), 0));
+  }
+  for (const [k, label] of SYNERGY) push('How plays end', `play.points.${k}`, `${label}, points per play`, 'number', ratio(`play.${k}.points`, `play.${k}`));
+  push('How plays end', 'play.turnovers.Transition', 'Transition, plays lost to turnovers', 'share', ratio('play.Transition.lost', 'play.Transition'));
+  for (const [block, label] of [['postTouch', 'Post touches'], ['paintTouch', 'Paint touches']] as const) {
+    for (const [k, result] of TOUCH_RESULTS) push('Post and paint touches', `${block}.${k}`, `${label} ending in ${result}`, 'share', ratio(`${block}${k}`, `${block}es`));
+  }
+  push('Screens and offensive fouls', 'screen.assists', 'Screen assists', 'number', ratio('screenAssists', 'teamGames'));
+  push('Screens and offensive fouls', 'offFoul.charge', 'Charges', 'number', ratio('foulCharge', 'teamGames'));
+  push('Screens and offensive fouls', 'offFoul.other', 'Other offensive fouls, illegal screens included', 'number', ratio('foulOffensiveOther', 'teamGames'));
   push('Made baskets with a foul', 'andOneRate', 'And-one rate per made field goal', 'share', ratio('andOnes', 'madeFg'));
 
   const keys = new Set(out.map((m) => m.key));
@@ -365,12 +427,79 @@ function collectDefense(rows: PbpActionRow[], c: Counts): void {
       } else if (r.subType === 'Personal' || r.subType === 'Loose Ball') {
         add(c, r.subType === 'Personal' ? 'foulPersonal' : 'foulLooseBall', 1);
         if (first) add(c, 'foulPenalty', 1);
-      } else if (r.subType === 'Offensive' || r.subType === 'Offensive Charge') add(c, 'foulOffensive', 1);
+      } else if (r.subType === 'Offensive' || r.subType === 'Offensive Charge') {
+        add(c, 'foulOffensive', 1);
+        add(c, r.subType === 'Offensive' ? 'foulOffensiveOther' : 'foulCharge', 1);
+      }
     }
   });
 }
 
-function collectPlayByPlay(season: string, c: Counts): TeamLine[] {
+const isBlockRow = (r: PbpActionRow | undefined) => / BLOCK \(/.test(r?.description ?? '');
+/** A missed last free throw that leaves the ball live. Technical, flagrant and clear-path trips do not. */
+const isLiveFreeThrowMiss = (r: PbpActionRow) => /^Free Throw ([123]) of \1$/.test(r.subType ?? '') && (r.description ?? '').startsWith('MISS ');
+
+function missKind(rows: PbpActionRow[], i: number): MissKind {
+  const r = rows[i];
+  if ([rows[i - 1], rows[i + 1]].some((x) => isBlockRow(x) && x.clockSeconds === r.clockSeconds)) return 'blocked';
+  if (r.shotValue === 3) return 'three';
+  const feet = r.shotDistance ?? 0;
+  return feet <= 3 ? 'short' : feet <= 9 ? 'paint' : 'longTwo';
+}
+
+/** Rebounds by kind of miss, loose-ball fouls on a miss, and the shots that soon follow a rebound or a steal. */
+function collectRebounds(rows: PbpActionRow[], positions: Map<number, string>, c: Counts): void {
+  let miss: { kind: MissKind | 'ft' | null; teamId: number | null } | undefined; // the last shot or free throw
+  let won: { from: 'oreb' | 'dreb' | 'steal'; teamId: number; personId: number | null; period: number; clock: number } | undefined;
+  rows.forEach((r, i) => {
+    const clock = r.clockSeconds ?? 0;
+    if (r.actionType === 'Made Shot' || r.actionType === 'Missed Shot') {
+      if (won && won.teamId === r.teamId && won.period === r.period) {
+        const seconds = won.clock - clock;
+        for (const [from, within] of AFTER) {
+          if (from !== won.from || seconds > within) continue;
+          const key = `after.${from}.${within}`;
+          const made = r.actionType === 'Made Shot' ? 1 : 0;
+          add(c, key, 1);
+          add(c, `${key}.made`, made);
+          if (r.shotValue === 3) add(c, `${key}.threes`, 1);
+          if (r.personId === won.personId) {
+            add(c, `${key}.own`, 1);
+            add(c, `${key}.ownMade`, made);
+          }
+        }
+      }
+      won = undefined;
+      miss = { kind: r.actionType === 'Missed Shot' ? missKind(rows, i) : null, teamId: r.teamId };
+    } else if (r.actionType === 'Free Throw') {
+      miss = { kind: isLiveFreeThrowMiss(r) ? 'ft' : null, teamId: r.teamId };
+    } else if (r.actionType === 'Rebound') {
+      // A team rebound carries the team's id in place of the player's.
+      const isTeam = r.teamId === null;
+      const teamId = isTeam ? r.personId : r.teamId;
+      if (!miss?.kind) return;
+      const side = miss.teamId === teamId ? 'off' : 'def';
+      if (isTeam && clock <= 0.5) return; // bookkeeping at the end of a period
+      add(c, `reb.${miss.kind}.${side}`, 1);
+      if (isTeam && miss.kind !== 'ft') add(c, `teamReb.${side}`, 1);
+      if (!isTeam && miss.kind !== 'ft') {
+        const position = NBA_PRIMARY_POSITION_MAP[positions.get(r.personId!) ?? ''] ?? NBA_POSITION_FALLBACK;
+        add(c, `reb.${miss.kind}.${side}.${position}`, 1);
+      }
+      won = isTeam || (side === 'off' && miss.kind === 'ft') ? undefined
+        : { from: side === 'off' ? 'oreb' : 'dreb', teamId: teamId!, personId: r.personId, period: r.period, clock };
+    } else if (/ STEAL \(/.test(r.description ?? '') && r.teamId !== null) {
+      won = { from: 'steal', teamId: r.teamId, personId: r.personId, period: r.period, clock };
+    } else if (r.actionType === 'Foul' && r.subType === 'Loose Ball' && miss?.kind) {
+      // It came on the miss when a team rebound shares its clock.
+      const onMiss = rows.slice(Math.max(0, i - 6), i + 7).some((x) =>
+        x.actionType === 'Rebound' && x.teamId === null && x.period === r.period && x.clockSeconds === r.clockSeconds);
+      if (onMiss) add(c, `looseFoul.${miss.teamId === r.teamId ? 'off' : 'def'}`, 1);
+    }
+  });
+}
+
+function collectPlayByPlay(season: string, c: Counts, positions: Map<number, string>): TeamLine[] {
   const lines = new Map<string, TeamLine>();
   for (const key of ['teamGames', 'madeFg', 'andOnes', 'steals', 'badPassSteals', 'lostBallSteals',
     ...DEFENSE.map(([k]) => k), 'andOne2', 'andOne3', 'made2', 'made3', 'openMiss2', 'openMiss3']) add(c, key, 0);
@@ -385,6 +514,7 @@ function collectPlayByPlay(season: string, c: Counts): TeamLine[] {
       return team.get(id) ?? team.set(id, { points: 0, steals: 0 }).get(id)!;
     };
     collectDefense(rows, c);
+    collectRebounds(rows, positions, c);
     let lastMade: { personId: number | null; period: number; clock: number } | null = null;
     rows.forEach((r, i) => {
       const description = r.description ?? '';
@@ -444,7 +574,8 @@ function windowUsage(): Map<number, number> {
 
 function collectSeason(season: string, usage: Map<number, number>): Counts {
   const c: Counts = {};
-  const teamLines = collectPlayByPlay(season, c);
+  const positions = new Map(loadPlayers(season).rows.map((p) => [p.personId, p.position ?? '']));
+  const teamLines = collectPlayByPlay(season, c, positions);
 
   for (const row of loadTracking(season).rows) {
     const read = (source: string): number => {
@@ -455,6 +586,17 @@ function collectSeason(season: string, usage: Map<number, number>): Counts {
     for (const [key, , source] of VOLUME) add(c, key, read(source));
     add(c, 'possessionSeconds', read('possessions.timeOfPoss') * 60);
     add(c, 'dribbleTotal', read('possessions.avgDribPerTouch') * read('possessions.touches'));
+    for (const block of ['postTouch', 'paintTouch']) {
+      for (const [k] of TOUCH_RESULTS) add(c, `${block}${k}`, read(`${block}.${block}${k}`));
+    }
+  }
+
+  for (const row of loadHustle(season).rows) add(c, 'screenAssists', row.screenAssists ?? 0);
+  for (const row of loadPlayTypes(season).rows) {
+    if (row.typeGrouping !== 'offensive') continue;
+    add(c, `play.${row.playType}`, row.poss ?? 0);
+    add(c, `play.${row.playType}.points`, row.pts ?? 0);
+    add(c, `play.${row.playType}.lost`, (row.poss ?? 0) * (row.tovPossPct ?? 0));
   }
 
   for (const row of loadShotContext(season).rows) {
@@ -476,7 +618,6 @@ function collectSeason(season: string, usage: Map<number, number>): Counts {
     if ((shot.shotDistance ?? 0) >= 10) add(c, 'shortMid.jumper', 1);
   }
 
-  const positions = new Map(loadPlayers(season).rows.map((p) => [p.personId, p.position]));
   const box = loadBoxAdvanced(season).rows;
   const players: PlayerSeason[] = box.map((row) => {
     const g = row.perGame;
@@ -491,6 +632,7 @@ function collectSeason(season: string, usage: Map<number, number>): Counts {
       stats: { stl: total(g.stl), blk: total(g.blk), oreb: total(g.oreb), dreb: total(g.dreb), ast: total(g.ast) },
     };
   });
+  for (const p of players) add(c, `floor.${p.position}`, p.minutes); // everyone, not only players past the filter
   for (const [key, value] of Object.entries(spreadCounts(players, teamLines))) add(c, key, value);
 
   // Per passer and team, so a trade does not dilute the favourite receiver.
@@ -722,7 +864,17 @@ function renderReport(t: TouchTargets, e: EventSummary, versions: string[]): str
   L.push('| Shooting foul on a make or a miss | A "Shooting" foul row, by the first free throw at the same period and clock: "1 of 1" is a make, "1 of 2" a missed two, "1 of 3" a missed three. A fouled miss is not a field-goal attempt | `and_one`, or a `foul` event with a shot zone |');
   L.push('| Foul that gave free throws | A "Personal" or "Loose Ball" foul row with an opponent\'s free throw at the same period and clock | A `foul` event with free throws and no shot zone, intentional fouls left out |');
   L.push('| Block by distance | A missed shot with a block row next to it, by the shot\'s listed distance in feet | The shot zone. Rim and short midrange together match 0-9 feet only roughly |');
-  L.push('| And-one | A made field goal followed by "Free Throw 1 of 1" by the same player within 10 seconds of game clock | The `and_one` outcome |', '');
+  L.push('| And-one | A made field goal followed by "Free Throw 1 of 1" by the same player within 10 seconds of game clock | The `and_one` outcome |');
+  L.push('| Live rebound | A rebound row after a missed field goal or a missed last free throw. Team rebounds with 0.5 seconds or less left in a period are bookkeeping and left out. Technical, flagrant and clear-path free throws leave no live ball | A rebound on a `missed_shot` or on the event that holds the free throws, with the same clock rule for team rebounds |');
+  L.push('| Kind of miss | The listed distance of the missed shot: 0-3 feet, 4-9 feet, longer twos, threes. A blocked shot is its own group and is left out of the distance groups | The shot zone: rim for 0-3 feet and any three for threes. The zones cut the other twos at 14 feet, not 10, so short and long midrange match 4-9 feet and longer twos only roughly |');
+  L.push('| Team rebound | A rebound row with no player: the ball went out of bounds or a loose-ball foul was called. The rows here are after missed field goals | A rebound with a type and no player |');
+  L.push('| Loose-ball foul on a miss | A "Loose Ball" foul row at the same clock as a team rebound, after a miss. The side is the fouler\'s | A `foul` event marked `looseBall` |');
+  L.push('| Rebounds by position and kind of miss | Player rebounds of missed field goals per 36 minutes of every player listed at that position, with no minutes filter | Same rule |');
+  L.push('| Shot after a rebound or steal | Seconds on the game clock from that row to the shooting team\'s next shot. Rebounds are by a player, off a field goal or, for the defense, a free throw too. Clocks are whole seconds until the last minute, so a one-second band is not reliable | Same rule, with clocks in tenths rounded up to whole seconds |');
+  L.push('| Play | Ends at a shot, a turnover or a trip to the line; an offensive rebound starts a new play. Synergy shares leave out its miscellaneous group and, because they were not collected, putbacks | Counted the same way, not by possession. Miscellaneous plays and putbacks are left out of the shares |');
+  L.push('| Post touch, paint touch | A touch that starts within 12 feet facing away from the basket, or in the paint (commonly published tracking definitions); results are the shots, passes, turnovers and fouls the NBA lists for them, which do not sum to one | None yet |');
+  L.push('| Screen assist | A screen that leads directly to a teammate\'s made field goal (glossary) | None yet |');
+  L.push('| Charge, other offensive foul | "Offensive Charge" and "Offensive" foul rows. The second group includes illegal screens, which are not listed apart | An offensive foul in the engine is a charge |', '');
 
   L.push('## Limits of the data', '');
   const coverage = t.perSeason.map((s) => `${s.season} ${pct(get(s.counts, 'shotContextFga'), get(s.counts, 'boxFga'))}`).join(', ');
