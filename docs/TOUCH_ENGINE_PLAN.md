@@ -87,6 +87,7 @@ Notes for later phases:
 - **S4.5:** front-court touches include transition, so the 212.12 target cannot be judged until transition has touches. The half court alone is planned at 199 touches and 171 passes per team-game.
 - Short-midrange shots carry a jumper or paint label (`shotStyle`). The 10-foot line that defines pull-ups and catch-and-shoot cuts through that zone; 31% of its attempts are from 10 feet or more.
 - **Openness bands, fixed before S4.4 was tuned:** open is 6+ feet, lightly contested 4–6, contested 2–4, heavily contested 0–2.
+- **S4.6:** good teams do not separate enough. In 2,610 S4.4 games (every pair of teams, three times on each home court), the top five beat the bottom five 77% of the time, by 11.3 points on average. In 2023-24 to 2025-26 it was 86% to 96%, by about 16. The cause has not been traced. Fix it through the players, never with a score-based or team-strength bonus.
 - **S4.7:** report the same-player correlations from the baseline script. Attempts, assists and blocks should reach about 0.8.
 
 ### What is simplified so far, and who replaces it
@@ -121,7 +122,7 @@ One prompt and one pull request each. A phase starts only after the previous gat
 | **S4.3** Core touch loop | Hold, drive, pass, shoot, standing matchups, running clock, per-possession streams, half court only | Deterministic; touches, passes and pace near target; maintainer review of sample games |
 | **S4.4** Defense | Strips, stolen passes, help, rotations, double-teams, blocks, fouls | Turnovers, steals and blocks land on the right players; and-one rate falls toward its reference |
 | **S4.5** Full playbook | Screens, post-ups, handoffs, cuts, transition, rebounds, putbacks | Play-type mix and offensive/defensive rebound split near target |
-| **S4.6** Team effects | Usage, spacing, weak-link hunting, fatigue, late-game tactics | Spacing and defense A/B pass; `validate-lineups --check` does not regress |
+| **S4.6** Team effects | Usage, spacing, weak-link hunting, fatigue, late-game tactics | Spacing and defense A/B pass; `validate-lineups --check` does not regress; the best teams beat the worst about as often as real ones do |
 | **S4.7** Calibration | Tuning across the whole engine | 32/32 on seed 2026 and three other predeclared seeds; new ENFORCED targets pass |
 | **S4.8** Cutover | New engine on `main`, old one deleted, docs updated, play-by-play viewer | Every script green on `main`; maintainer reads five games and signs off |
 
