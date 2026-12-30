@@ -105,7 +105,7 @@ Notes for later phases:
 | Every rebounder starts in the paint, so a guard who runs down a long miss can still tip it in | S4.5b |
 | `type` is still the set, except on the plays that end a possession that began as a break and on putbacks; the label table covers the rest once there are screens, handoffs, post-ups and cuts | S4.5b |
 | How far behind the defense starts on a break is a chance based on where the ball was won, not on who crashed the glass and who got back | S4.6 |
-| Breaks end on 21.5% of plays against 19.7%: their rate was measured once, before tuning made more of them finish | S4.7 |
+| Shots after a rebound still peak at 5 to 7 seconds (8.1 per team-game against 6.4), because everyone brings the ball up at a pace drawn evenly from one range | S4.7 |
 | `selectDefender` is called only by two test scripts | S4.6 |
 | Defenders trade men only after help or while getting back on a break; nothing makes an offense seek a switch, and no team switches more than another by choice | S4.5b (screens), S4.6 (hunting) |
 
@@ -143,7 +143,7 @@ The profile is expected to fail on the branch from S4.3 to S4.6. Misses are repo
 | Fouls and shot attempts pull against each other (the S3.c1 conflict) | Decide contact during the action, then tune fouls, attempts and pace together |
 | Spacing counted twice | Remove each old bonus in the change that replaces it |
 | Fatigue inflates, because the loop adds a flat amount per event today | Accumulate per possession, not per event, from S4.2 |
-| Season sims slow down | Budget of 50 ms per game, raised from 10 by the maintainer on 2026-12-29 because full seasons are only simulated for testing (about 1.5 ms on 2026-12-24, 8.6 ms after S4.3). Checked every phase |
+| Season sims slow down | No limit while the engine is being built (maintainer decision, 2026-12-30; it was 50 ms per game, and 10 before that). Every phase still reports its time per game, so a slowdown caused by a mistake is noticed. A speed pass comes after S4.6 and before S4.7, which simulates full seasons many times. It aims for under 50 ms and must leave every game byte-identical |
 | The branch drifts from `main` | No other engine work until cutover |
 
 ## Stop and surface
