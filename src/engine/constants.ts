@@ -542,9 +542,9 @@ export const PRIMARY_PLAYER_MIN_WEIGHT = 0.01;
 // chance it runs when it can: after a steal or a live defensive rebound, 31% of
 // possessions. [measured] on 1,200 games of seed 2026, so that plays which end on
 // a break are the same share of all plays as the lineups' average transitionFreq
-// (19.7%). It is below 31% because only about seven breaks in ten end before the
-// defense is set. Was 0.33 before S4.5a. Not a tuning knob: re-measure it if
-// steals, rebounds or the length of a break change a lot, and only then.
+// (19.7%). It is below 31% because a break only counts if it ends before the
+// defense is set. Was 0.33 before S4.5a. Measured once, before that unit's tuning,
+// which left more breaks finished: 21.5% of plays. Not a tuning knob.
 export const TRANSITION_ELIGIBLE_RATE = 0.247;
 // A tiny finite floor keeps malformed-but-valid zero-frequency vectors safe for
 // weightedChoice without creating meaningful mass in a category with no signal.
@@ -633,8 +633,10 @@ export const CLOCK_STOPS_ON_MAKES_SECONDS = { early: 60, late: 120 } as const;
 // The rest are [design], set so the first touch runs about 3.7 s after crossing,
 // later ones about 2.1 s, and the half court about 10.6 s ([measured], same
 // source). S4.4 shortened holds: with fewer early trips to the line, possessions
-// ran long and too many shots came late. The half court now lasts about 9.2 s. Sane ranges: within 0.5 s of each end. Every minimum is >= 0.4.
-export const TOUCH_HOLD_SECONDS = [0.7, 1.9] as const;
+// ran long and too many shots came late. S4.5a lengthened them a little, because more
+// breaks had made the game too fast. The half court now lasts about 9.4 s. Sane ranges:
+// within 0.5 s of each end. Every minimum is >= 0.4.
+export const TOUCH_HOLD_SECONDS = [0.85, 2.15] as const;
 export const TOUCH_DRIVE_SECONDS = [1.0, 2.2] as const;
 export const TOUCH_RELEASE_SECONDS = [0.3, 1.3] as const; // decision to letting a pass go
 export const TOUCH_FLIGHT_SECONDS = 0.6;                  // release to catch
@@ -670,7 +672,7 @@ export const TOUCH_CHOICE_IQ_COEF = 0.5;
 // Starting weight of each option before value, usage and tendency move it.
 // [design] The main levers on passes, drives and shot timing. Only their ratios
 // matter; `pass` is shared across the teammates. Sane range 0.1-15 each.
-export const TOUCH_BASE_WEIGHT = { shoot: 0.65, drive: 2.2, pass: 2.2, hold: 11.0 } as const;
+export const TOUCH_BASE_WEIGHT = { shoot: 0.65, drive: 2.2, pass: 2.85, hold: 11.0 } as const;
 // The player bringing the ball up sets the play before acting. [design] 1-5.
 export const TOUCH_INITIATE_HOLD_MULT = 3.2;
 // Each hold makes another one in the same touch less likely, so nobody dribbles
@@ -779,7 +781,7 @@ export const TOUCH_DOUBLE_USAGE_FULL = 1.35;
 // Pass: stolen by the receiver's defender or by someone in the lane, or thrown
 // away. `guard` is the receiver's defender's part of the chance; the rest is
 // shared by the other defenders. Sane ranges 0.005-0.05, 0.002-0.03, 0.3-0.9.
-export const TOUCH_PASS_LOSS = { stolen: 0.0185, out: 0.0066, guard: 0.5 } as const;
+export const TOUCH_PASS_LOSS = { stolen: 0.0215, out: 0.0070, guard: 0.5 } as const;
 // A pass into the paint has further to go through more bodies; so does one out
 // of a double-team. Sane range 1-3 each.
 export const TOUCH_PASS_TO_PAINT_MULT = 1.8;
@@ -787,11 +789,11 @@ export const TOUCH_DOUBLED_LOSS_MULT = 1.8;
 // Drive: stripped by the man on the ball or by whoever steps in, lost out of
 // bounds, a travel, or a charge. The last stands in for illegal screens too,
 // until S4.5 has screens. Sane range 0-0.04 each.
-export const TOUCH_DRIVE_LOSS = { onBall: 0.0175, helper: 0.006, out: 0.006, travel: 0.004, charge: 0.016 } as const;
+export const TOUCH_DRIVE_LOSS = { onBall: 0.0200, helper: 0.006, out: 0.006, travel: 0.004, charge: 0.016 } as const;
 // Of the charges, how many the help defender takes. Sane range 0.3-0.9.
 export const TOUCH_CHARGE_BY_HELPER = 0.6;
 // Hold: stripped by the man on the ball, lost out of bounds, or a travel. Sane range 0-0.01 each.
-export const TOUCH_HOLD_LOSS = { onBall: 0.0026, out: 0.0010, travel: 0.0008 } as const;
+export const TOUCH_HOLD_LOSS = { onBall: 0.0032, out: 0.0010, travel: 0.0008 } as const;
 // How much hands and a good read raise a defender's chance, and how much skill
 // and a good read lower the handler's, per 40 rating points. Sane ranges 0-2 each.
 export const TOUCH_STEAL_COEF = 1.5;
@@ -850,12 +852,12 @@ export const TOUCH_CONTEST_SHIFT: Record<'two' | 'three', number> = { two: 0.048
 // old one: centers block 3.2 times as many shots as point guards on ratings only
 // 1.5 times as high. Sane ranges 0-0.2, 0-3, 1-6, 0-0.15.
 export const TOUCH_BLOCK_BASE: Record<ShotZone, number> = {
-  rim: 0.076, short_midrange: 0.042, long_midrange: 0.05, corner_three: 0.02, above_break_three: 0.02, deep_three: 0.02,
+  rim: 0.072, short_midrange: 0.039, long_midrange: 0.05, corner_three: 0.02, above_break_three: 0.02, deep_three: 0.02,
 };
 export const TOUCH_BLOCK_BY_CONTEST = { open: 0, lightly_contested: 0.5, contested: 1, heavily_contested: 1.3 } as const;
 export const TOUCH_BLOCK_COEF = 4;
 // Above average the response bends upward, so the few elite rim protectors stand apart. Sane range 0-30.
-export const TOUCH_BLOCK_ELITE_COEF = 22;
+export const TOUCH_BLOCK_ELITE_COEF = 10;
 export const TOUCH_BLOCK_SIZE_COEF = 0.08;
 export const TOUCH_BLOCK_MIN = 0.05;
 export const TOUCH_BLOCK_MAX = 0.6; // ceiling on the chance itself. Sane range 0.2-0.7
@@ -870,7 +872,7 @@ export const TOUCH_PUTBACK_SECONDS = [0.3, 0.9] as const;
 // How much the rebounder wants to, before its worth moves it. [design] Set so that
 // about 4.7 rebounders per team-game shoot within 3 seconds, the [measured]
 // number. Sane range 1-60, on the scale of TOUCH_BASE_WEIGHT.
-export const TOUCH_PUTBACK_WEIGHT = 26;
+export const TOUCH_PUTBACK_WEIGHT = 34;
 // How much more the rebounder looks to kick it out while the defense is still
 // collapsed. [design] Set so that about a quarter of quick second shots are
 // threes ([measured] 23%). Sane range 1-20.
@@ -890,10 +892,13 @@ export const TOUCH_PUTBACK_FOUL_MULT = 0.25;
 // half court; `far` is one won in the paint: a rebound, or a steal in there.
 
 // Seconds after the ball is won when the defense is set, whatever has happened,
-// and the possession goes on in the half court. Sane range 5-9.
-export const TOUCH_BREAK_SECONDS = 7;
+// and the possession goes on in the half court. Sane range 6-8.5.
+export const TOUCH_BREAK_SECONDS = 7.5;
 // Bringing it over half court on the run. Sane range 0.5-4.5.
-export const TOUCH_PUSH_SECONDS = { near: [0.6, 1.8], far: [1.8, 3.4] } as const;
+export const TOUCH_PUSH_SECONDS = { near: [0.9, 2.3], far: [3.1, 5.0] } as const;
+// Throwing it ahead: from the decision to letting it go. After a rebound someone
+// has to run the floor first. Sane range 0.2-4.
+export const TOUCH_AHEAD_SECONDS = { near: [0.3, 1.3], far: [2.3, 3.9] } as const;
 // How far behind the defense starts; otherwise it is level. Sane range 0-1 each.
 export const TOUCH_BREAK_START = { near: { beaten: 0.55, half: 0.35 }, far: { beaten: 0.25, half: 0.45 } } as const;
 // Every so many seconds the defense gets back a level. Sane range 1-4.
@@ -903,8 +908,9 @@ export const TOUCH_BREAK_FADE_SECONDS = 2.5;
 export const TOUCH_BREAK_TRADE_CHANCE = { near: 0.35, far: 0.2 } as const;
 // Starting weights on the run, on the scale of TOUCH_BASE_WEIGHT. In the
 // backcourt: push it, hand it to a guard, throw it ahead. Over half court: shoot,
-// attack, pass, or stop and wait for the others. Sane range 0.1-30 each.
-export const TOUCH_BREAK_WEIGHT = { push: 6, outlet: 6, ahead: 1.5, shoot: 1.2, drive: 5, pass: 2.5, hold: 1.5 } as const;
+// attack, pass, or stop and wait for the others. The passes set how many touches a
+// break has: the league has 212 in the front court in all. Sane range 0.1-30 each.
+export const TOUCH_BREAK_WEIGHT = { push: 6, outlet: 6, ahead: 0.5, shoot: 1.6, drive: 5, pass: 0.3, hold: 0.8 } as const;
 // A look for the player the break is for, and for someone running to the rim, for
 // a player who runs at the league average rate (pool mean, 582 players). Sane range 0.2-5.
 export const TOUCH_BREAK_TARGET_MULT = 1.5;

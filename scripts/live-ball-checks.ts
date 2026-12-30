@@ -206,7 +206,7 @@ export class LiveBallChecks {
       group.forEach((e, i) => {
         const prev = group[i - 1] as PlayByPlayEvent | undefined;
         const at = () => ({ where, prev, e, running, caught, held, drove });
-        // Seven seconds on, with the ball past half court, the break is over.
+        // Once its time is up, with the ball past half court, the break is over.
         if (running && prev && isStep(prev) && ballAt !== 'backcourt' && before!.gameClock - prev.gameClock >= TOUCH_BREAK_SECONDS - 1e-9) {
           running = false;
           this.seen.flowed++;

@@ -2,7 +2,7 @@ import { Player } from '@/models/player';
 import { PlayByPlayEvent, PlayType, TurnoverType } from '@/models/game';
 import { ClockState, advanceClock, isShotClockViolation } from '../clock';
 import {
-  ASSIST_WINDOW_SECONDS, CLOCK_STOPS_ON_MAKES_SECONDS, TOUCH_BREAK_SECONDS, TOUCH_BREAK_START, TOUCH_BREAK_TRADE_CHANCE,
+  ASSIST_WINDOW_SECONDS, TOUCH_AHEAD_SECONDS, CLOCK_STOPS_ON_MAKES_SECONDS, TOUCH_BREAK_SECONDS, TOUCH_BREAK_START, TOUCH_BREAK_TRADE_CHANCE,
   TOUCH_BRING_UP_SECONDS, TOUCH_CHARGE_BY_HELPER, TOUCH_DRIVE_SECONDS, TOUCH_FLIGHT_SECONDS, TOUCH_HOLD_SECONDS,
   TOUCH_INBOUND_SECONDS, TOUCH_MAX_DECISIONS, TOUCH_MIN_SHOT_SECONDS, TOUCH_PUSH_SECONDS, TOUCH_PUTBACK_SECONDS,
   TOUCH_RELEASE_SECONDS, TOUCH_SHOOT_SECONDS,
@@ -227,7 +227,8 @@ export function playTouches(state: GameState, input: TouchInput): PossessionResu
     const { receiver, to: location } = pick;
     const toPaint = location === 'paint';
     const { run } = ball;
-    const release = seconds(TOUCH_RELEASE_SECONDS, rolls.time);
+    const release = seconds(run && ball.location === 'backcourt' && location !== 'backcourt'
+      ? TOUCH_AHEAD_SECONDS[run.far ? 'far' : 'near'] : TOUCH_RELEASE_SECONDS, rolls.time);
     const spent = tenths(release + TOUCH_FLIGHT_SECONDS);
     if (spent >= left) return tellFirst(news, state, () => runOut(state, input, ball, clock));
     const guard = court.defenderOf(receiver);

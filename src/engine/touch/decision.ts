@@ -1,7 +1,7 @@
 import { Player } from '@/models/player';
 import { Advantage, BallLocation, PlayType } from '@/models/game';
 import {
-  DOUBLE_TEAM_PASS_PROB, OFFENSE_KEEPS_BALL_SHOT_CLOCK, TOUCH_ADVANTAGE_VALUE, TOUCH_BACK_OUT_MULT, TOUCH_BASE_WEIGHT,
+  DOUBLE_TEAM_PASS_PROB, TOUCH_AHEAD_SECONDS, OFFENSE_KEEPS_BALL_SHOT_CLOCK, TOUCH_ADVANTAGE_VALUE, TOUCH_BACK_OUT_MULT, TOUCH_BASE_WEIGHT,
   TOUCH_BREAK_PAINT_MULT, TOUCH_BREAK_TARGET_MULT, TOUCH_BREAK_WEIGHT, TOUCH_CHOICE_IQ_COEF, TOUCH_CHOICE_SHARPNESS, TOUCH_DRIVE_SECONDS,
   TOUCH_DRIVE_TENDENCY_COEF, TOUCH_DRIVE_TENDENCY_MEAN, TOUCH_EARLY_SHOT_MULT, TOUCH_FINISH_MULT, TOUCH_FLIGHT_SECONDS,
   TOUCH_HOLD_SECONDS, TOUCH_HOLD_SKILL_COEF, TOUCH_HOLD_SKILL_MIN,
@@ -188,7 +188,8 @@ function weighRun(
     // Nobody else is handling it once it has been handed over.
     weight: TOUCH_BREAK_WEIGHT.push * (ball.source === 'pass' ? 1 : fit),
   }];
-  const spent = middle(TOUCH_RELEASE_SECONDS) + TOUCH_FLIGHT_SECONDS;
+  const handOff = middle(TOUCH_RELEASE_SECONDS) + TOUCH_FLIGHT_SECONDS;
+  const spent = middle(TOUCH_AHEAD_SECONDS[run.far ? 'far' : 'near']) + TOUCH_FLIGHT_SECONDS;
   const left = secondsLeft - spent;
   const inTime = Math.max(0, Math.min(1, left / TOUCH_SHOOT_SECONDS[1]));
   const caughtWith = runAdvantage(run, run.now - spent);
@@ -200,7 +201,7 @@ function weighRun(
       value: (1 - passLoss(court, ball, receiver, to === 'paint').total - foul) * caught + foul * fouled(receiver),
     });
     if (ball.source !== 'pass') {
-      add('backcourt', TOUCH_BREAK_WEIGHT.outlet * (1 - fit) * court.bringUpFit(receiver) * teammates.length, playOnValue(left - pushSpent, runAdvantage(run, run.now - spent - pushSpent)));
+      add('backcourt', TOUCH_BREAK_WEIGHT.outlet * (1 - fit) * court.bringUpFit(receiver) * teammates.length, playOnValue(secondsLeft - handOff - pushSpent, runAdvantage(run, run.now - handOff - pushSpent)));
     }
     const runs = TOUCH_BREAK_WEIGHT.ahead * court.usageShare(receiver) * (receiver.tendencies.transitionFreq / TOUCH_RUN_TENDENCY_MEAN)
       * (receiver.id === primaryPlayer.id ? TOUCH_BREAK_TARGET_MULT : 1);
