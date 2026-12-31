@@ -103,7 +103,7 @@ Emit a screen as its own step event (a new outcome beside hold, drive and pass) 
 - **What `type` means.** On step events it stays the set. On the event that ends a play it is now the label, by the table below, in every possession. A handler's play and a roller's are both `pick_and_roll`; an optional field says which. Do not add play types. Beyond skipping miscellaneous plays, change `profile-engine.ts` only if its counting breaks, never its targets.
 - **Fixed rolls.** Raise `ROLLS_PER_DECISION` as needed, and draw them all for every decision, whether or not a screen, cut or handoff happens. Coverage is decided from those rolls.
 - If the assumed value of continuing drifts from what possessions really score, correct `TOUCH_CONTINUE_VALUE` once and record before and after.
-- **Speed.** The engine took about 20 ms per game after S4.4 and the budget is 50. Report the new number.
+- **Speed.** The engine took about 40 ms per game after S4.5a. There is no limit until the speed pass after S4.6 (maintainer decision, 2026-12-30), so do not cut mechanics to save time. Report the new number, and explain any jump you did not expect.
 
 **`AGENTS.md` wording, approved with this prompt.** Only one phrase changes, because the table it describes is gone: in "Shot math is additive and clamped", delete "play-type," from the list of terms. Anything else in `AGENTS.md` that seems to need changing is a stop.
 
@@ -241,7 +241,6 @@ Stop and report, without working around it, if:
 - a mechanic needs a new rating or a new saved player field
 - an illegal screen cannot fit the event contract without weakening a test beyond the change to rule 13
 - the play mix can only be reached by adding a bonus to a shot percentage or changing the label table
-- speed cannot be brought under 50 ms per game
 - the sample games do not read like basketball
 
 ## Report back

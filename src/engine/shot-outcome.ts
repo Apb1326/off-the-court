@@ -1,12 +1,13 @@
 import { Player } from '@/models/player';
 import { PlayByPlayEvent, PlayType, ShotZone } from '@/models/game';
-import { ClockState, resetShotClock } from './clock';
+import { ClockState } from './clock';
 import { POINTS_BY_ZONE } from './constants';
 import {
-  GameState, PossessionResult, addAssistStat, addBlockStat, addFoulStat, addFreeThrowStats, addReboundStat,
-  addScore, addShotStats, addTeamFoul, carryPossession, createEvent, describeShotZone, updateState,
+  GameState, PossessionResult, addAssistStat, addBlockStat, addFoulStat, addFreeThrowStats, addScore,
+  addShotStats, addTeamFoul, createEvent, describeShotZone, updateState,
 } from './game-state';
-import { ReboundResult, resolveRebound } from './rebound';
+import { afterFreeThrows, settleRebound } from './live-ball';
+import { Boards, Spots, missKind } from './rebound';
 import { ShotResult, resolveFreeThrows } from './shot';
 
 export interface TakenShot {
@@ -17,11 +18,14 @@ export interface TakenShot {
   shotResult: ShotResult;
   /** Clock at release. */
   shotClockState: ClockState;
-  /** The possession's originating play-type label, not the shot's own action. */
+  /** What the play is reported as, not the shot's own action. */
   eventPlayType: PlayType;
   /** Credited if the shot goes in. */
   assister?: Player;
-  /** Half-court touches only: how the shot came about. */
+  /** Everyone who could rebound a miss, and where the play left them. */
+  boards: Boards;
+  spots: Spots;
+  /** How the shot came about. */
   touch?: Pick<PlayByPlayEvent, 'ballLocation' | 'secondsHeld' | 'dribbles' | 'advantage' | 'shotStyle' | 'contest' | 'helpPlayerId' | 'openPlayerId' | 'doubleTeam'>;
 }
 
@@ -33,12 +37,14 @@ export function finishShot(
   defPlayers: Player[],
   isHome: boolean,
 ): PossessionResult {
-  const { finisher, finisherFatigue, finisherDefender, shotZone, shotResult, shotClockState, eventPlayType, assister, touch } = shot;
+  const { finisher, finisherFatigue, finisherDefender, shotZone, shotResult, shotClockState, eventPlayType, assister, boards, spots, touch } = shot;
+  const putback = eventPlayType === 'putback';
+  const shooter = `${finisher.firstName} ${finisher.lastName}`;
   // Record FGA
   const newState: GameState = { ...state, clock: shotClockState };
 
   if (shotResult.blocked) {
-    const desc = `${finisher.firstName} ${finisher.lastName}'s shot blocked by ${finisherDefender.firstName} ${finisherDefender.lastName}${touch?.helpPlayerId === finisherDefender.id ? ', coming over to help' : ''}`;
+    const desc = `${shooter}'s ${putback ? 'putback' : 'shot'} blocked by ${finisherDefender.firstName} ${finisherDefender.lastName}${touch?.helpPlayerId === finisherDefender.id ? ', coming over to help' : ''}`;
     const event = createEvent(state, shotClockState, eventPlayType, finisher, 'missed_shot', desc);
     event.shotZone = shotZone;
     Object.assign(event, touch);
@@ -49,14 +55,7 @@ export function finishShot(
     addShotStats(updatedState, finisher.id, shotZone, false, false);
     addBlockStat(updatedState, finisherDefender.id);
 
-    // Rebound
-    const rebResult = resolveRebound(offPlayers, defPlayers, state.fatigue, state.fatigue, state.rng);
-    if (rebResult.rebounder) {
-      addReboundStat(updatedState, rebResult.rebounder.id, rebResult.type);
-      event.reboundPlayerId = rebResult.rebounder.id;
-    }
-    // A blocked shot never reached the rim, so the shot clock keeps running.
-    return afterRebound(updatedState, event, rebResult, false);
+    return settleRebound(updatedState, event, boards, spots, 'blocked');
   }
 
   if (shotResult.fouled && !shotResult.made) {
@@ -64,7 +63,7 @@ export function finishShot(
     const ftAttempts = POINTS_BY_ZONE[shotZone] === 3 ? 3 : 2;
     const ftResult = resolveFreeThrows(finisher, finisherFatigue, ftAttempts, state.rng);
 
-    const desc = `${finisher.firstName} ${finisher.lastName} fouled on a ${ftAttempts === 3 ? 'three-pointer' : shotZone === 'rim' ? 'layup' : touch?.shotStyle === 'paint' ? 'shot in the paint' : 'jumper'} by ${finisherDefender.firstName} ${finisherDefender.lastName}. FT: ${ftResult.made}/${ftResult.attempted}`;
+    const desc = `${finisher.firstName} ${finisher.lastName} fouled on a ${ftAttempts === 3 ? 'three-pointer' : putback ? 'putback' : shotZone === 'rim' ? 'layup' : touch?.shotStyle === 'paint' ? 'shot in the paint' : 'jumper'} by ${finisherDefender.firstName} ${finisherDefender.lastName}. FT: ${ftResult.made}/${ftResult.attempted}`;
     const event = createEvent(state, shotClockState, eventPlayType, finisher, 'foul', desc);
     event.shotZone = shotZone;
     Object.assign(event, touch);
@@ -79,18 +78,15 @@ export function finishShot(
     addFreeThrowStats(updatedState, finisher.id, ftResult.made, ftResult.attempted);
     addTeamFoul(updatedState, !isHome, state.clock.quarter);
 
-    updatedState.previousPossessionTurnover = false;
-    updatedState.previousPossessionLongRebound = false;
-
-    return { state: updatedState, switchPossession: true, isDeadBall: true };
+    return afterFreeThrows(updatedState, event, ftResult, finisherDefender.id, offPlayers, defPlayers);
   }
 
   if (shotResult.made) {
     let totalPoints = shotResult.points;
-    let desc = `${finisher.firstName} ${finisher.lastName} makes ${describeShotZone(shotZone, touch?.shotStyle)}`;
+    let desc = putback ? `${shooter} puts it back in` : `${shooter} makes ${describeShotZone(shotZone, touch?.shotStyle)}`;
 
-    // The ONLY assist source is the chain: the player who threw the pass into
-    // this make is credited. No pass → no assist (a self-created shot).
+    // The only assist source: the player who threw the last pass, if the shot came
+    // straight off it.
     if (assister) {
       desc += ` (assist: ${assister.firstName} ${assister.lastName})`;
     }
@@ -120,16 +116,19 @@ export function finishShot(
       event.freeThrowsMade = ftResult.made;
       event.freeThrowsAttempted = ftResult.attempted;
       event.points = totalPoints;
+      event.description += ` and is fouled by ${finisherDefender.firstName} ${finisherDefender.lastName}. FT: ${ftResult.made}/${ftResult.attempted}`;
+      return afterFreeThrows(updatedState, event, ftResult, finisherDefender.id, offPlayers, defPlayers);
     }
 
     updatedState.previousPossessionTurnover = false;
     updatedState.previousPossessionLongRebound = false;
+    updatedState.previousPossessionFreeThrowRebound = false;
 
-    return { state: updatedState, switchPossession: true, isDeadBall: shotResult.fouled };
+    return { state: updatedState, switchPossession: true, isDeadBall: false };
   }
 
   // Missed shot
-  const desc = `${finisher.firstName} ${finisher.lastName} misses ${describeShotZone(shotZone, touch?.shotStyle)}`;
+  const desc = `${shooter} misses ${putback ? 'the putback' : describeShotZone(shotZone, touch?.shotStyle)}`;
   const event = createEvent(state, shotClockState, eventPlayType, finisher, 'missed_shot', desc);
   event.shotZone = shotZone;
   Object.assign(event, touch);
@@ -138,29 +137,5 @@ export function finishShot(
   const updatedState = updateState(newState, shotClockState, event);
   addShotStats(updatedState, finisher.id, shotZone, false, false);
 
-  // Rebound
-  const rebResult = resolveRebound(offPlayers, defPlayers, state.fatigue, state.fatigue, state.rng);
-  if (rebResult.rebounder) {
-    addReboundStat(updatedState, rebResult.rebounder.id, rebResult.type);
-    event.reboundPlayerId = rebResult.rebounder.id;
-  }
-  return afterRebound(updatedState, event, rebResult, true);
-}
-
-/** Who has the ball after a miss or a block. */
-function afterRebound(state: GameState, event: PlayByPlayEvent, rebound: ReboundResult, hitRim: boolean): PossessionResult {
-  const { rebounder, type } = rebound;
-  event.description += rebounder
-    ? `. ${rebounder.firstName} ${rebounder.lastName} ${type} rebound` : `. Team rebound (${type})`;
-  event.reboundType = type;
-
-  // A team rebound went out of bounds: a dead ball, with nothing to run on.
-  const isDeadBall = rebounder === null;
-  state.previousPossessionTurnover = false;
-  state.previousPossessionLongRebound = type === 'defensive' && !isDeadBall;
-  if (type === 'defensive') return { state, switchPossession: true, isDeadBall };
-
-  if (hitRim) state.clock = resetShotClock(state.clock, false);
-  carryPossession(state, isDeadBall ? 'perimeter' : 'paint', rebounder?.id);
-  return { state, switchPossession: false, isDeadBall };
+  return settleRebound(updatedState, event, boards, spots, missKind(shotZone, false));
 }

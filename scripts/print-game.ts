@@ -37,9 +37,7 @@ async function main(): Promise<void> {
   const inGame = [...roster(home), ...roster(away)];
   const lastName = new Map(inGame.map((p) => [p.id,
     inGame.some((o) => o.id !== p.id && o.lastName === p.lastName) ? `${p.firstName[0]}. ${p.lastName}` : p.lastName]));
-  const byId = new Map(inGame.map((p) => [p.id, `${p.firstName} ${p.lastName}`]));
-  const text = (e: PlayByPlayEvent) => e.description
-    + (e.outcome === 'and_one' ? ` and is fouled by ${byId.get(e.foulPlayerId!)}. FT: ${e.freeThrowsMade ?? 0}/${e.freeThrowsAttempted ?? 0}` : '');
+  const text = (e: PlayByPlayEvent) => e.description;
   // How close the defense was, and whose job it was.
   const contest = (e: PlayByPlayEvent) => (e.contest === undefined ? '' : ` [${e.contest.replaceAll('_', ' ')}`
     + `${e.doubleTeam ? ', double-teamed' : e.helpPlayerId ? `, ${lastName.get(e.helpPlayerId)} helping off ${lastName.get(e.openPlayerId!)}` : ''}]`);

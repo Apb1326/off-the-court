@@ -1,7 +1,7 @@
 import { Player } from '@/models/player';
 import { Advantage } from '@/models/game';
 import {
-  TOUCH_HELP_CHANCE, TOUCH_HELP_CHANCE_MAX, TOUCH_HELPER_FOCUS, TOUCH_HELPER_IQ_COEF, TOUCH_HELPER_MIN, TOUCH_HELPER_RIM_COEF,
+  TOUCH_BREAK_HELP_MULT, TOUCH_HELP_CHANCE, TOUCH_HELP_CHANCE_MAX, TOUCH_HELPER_FOCUS, TOUCH_HELPER_IQ_COEF, TOUCH_HELPER_MIN, TOUCH_HELPER_RIM_COEF,
   TOUCH_HELPER_SIZE_COEF, TOUCH_HELPER_THREAT_COEF, TOUCH_MEAN_HEIGHT, TOUCH_SWAP_CHANCE, TOUCH_SWAP_CHANCE_SWITCHING,
 } from '../constants';
 import { openManWeight } from '../spacing';
@@ -42,9 +42,9 @@ export function pickHelper(helpers: Helper[], roll: number): Helper | undefined 
 }
 
 /** Chance someone steps in once a drive has this advantage. Lineup spacing is priced elsewhere, on the pass out. */
-export function helpChance(court: Court, advantage: Advantage): number {
+export function helpChance(court: Court, advantage: Advantage, onBreak: boolean): number {
   const { helpDefenseAggression } = court.input.defensiveSystem;
-  return Math.min(TOUCH_HELP_CHANCE_MAX, TOUCH_HELP_CHANCE[advantage] * (helpDefenseAggression / 0.5));
+  return Math.min(TOUCH_HELP_CHANCE_MAX, TOUCH_HELP_CHANCE[advantage] * (helpDefenseAggression / 0.5) * (onBreak ? TOUCH_BREAK_HELP_MULT : 1));
 }
 
 export function swapChance(court: Court): number {

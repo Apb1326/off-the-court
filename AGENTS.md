@@ -42,7 +42,7 @@ only by `scripts/build-league.ts`) via `scripts/s2d-activation-context.ts` —
 a numerical result is only valid alongside its printed activation-context
 banner.
 
-**Shot math is additive and clamped.** `resolveShot` sums base zone % plus shooter, defender, fatigue, play-type, contest, form, double-team, momentum, advantage, and rush terms, then clamps to `[0.05, 0.95]`. Keep new modifiers additive and inside the clamp — no multiplicative terms that escape the bounds.
+**Shot math is additive and clamped.** `resolveShot` sums base zone % plus shooter, defender, fatigue, play-type, contest, form, momentum, and rush terms, then clamps to `[0.05, 0.95]`. Keep new modifiers additive and inside the clamp — no multiplicative terms that escape the bounds.
 
 **Determinism.** Any new variation must draw from `SeededRNG` and consume randomness in a stable order. A branch that sometimes draws and sometimes doesn't will desync the stream. **Each possession has its own `SeededRNG` stream**, derived from the game seed and the possession number (`possessionSeed` in `src/lib/rng.ts`) and kept through an offensive rebound or a non-penalty foul, so a change inside one possession cannot shift the rolls of the next. Form draws and the opening tip use a separate setup stream. Inside a possession, every decision draws the same number of rolls in the same order, including rolls its outcome does not need; shots, free throws and rebounds end the action and may draw what they need. `spacing.ts` and the versatility math are deliberately pure arithmetic (no RNG) so they don't perturb it — keep them that way. Verify with `tsx scripts/test-determinism.ts`.
 
@@ -50,13 +50,13 @@ banner.
 
 ## Possession engine (`possession.ts`)
 
-A half-court possession is played touch by touch: the player with the ball holds, drives, passes or shoots, and **the shot clock ends the possession**. `TOUCH_MAX_DECISIONS` in `constants.ts` is a safety cap, not a design limit; reaching it is a bug. The old chain, with its ceiling of `MAX_EXTRA_PASSES` additional actions, survives only for transition possessions until S4.5 deletes it — do not extend it.
+A half-court possession is played touch by touch: the player with the ball holds, drives, passes or shoots, and **the shot clock ends the possession**. `TOUCH_MAX_DECISIONS` in `constants.ts` is a safety cap, not a design limit; reaching it is a bug.
 
 - **One event per action.** Every hold, drive, pass, shot, foul and turnover emits its own `PlayByPlayEvent`, tagged with its possession and step number. Holds, drives and passes record no stat.
 
-- **Quality is keyed to advantage state, not pass count.** A pass earns a shot-quality bonus only when it cashes a live advantage (a double-team, a drive that collapses help). The bonus has diminishing returns (`ADVANTAGE_BONUS_DIMINISH`) and a hard ceiling (`ADVANTAGE_BONUS_CEIL`). A no-advantage swing earns nothing but still costs clock and carries bad-pass risk. Rewarding every pass equally is the wrong model and will miscalibrate.
+- **Quality is keyed to advantage state, not pass count.** A pass earns a shot-quality bonus only when it cashes a live advantage (a double-team, a drive that collapses help). An advantage makes the shot more open, and openness has a hard ceiling: an open shot is the best a pass can create. A no-advantage swing earns nothing but still costs clock and carries bad-pass risk. Rewarding every pass equally is the wrong model and will miscalibrate.
 - **Real kick-outs, not faked rates.** A double-team forces a real pass into the chain (`DOUBLE_TEAM_PASS_PROB`), routed toward the open shooter via `openManWeight`. Do not model help defense by bumping an assist-rate number.
-- **One assist source.** The assister is the player who threw the last pass before the make, and only when the shooter releases within `ASSIST_WINDOW_SECONDS` (2.5) of the catch, however many dribbles they took. There is no post-hoc assist roll — do not add one, and do not credit an assist on a self-created shot. (The transition chain has no catch times, so it credits its last passer until S4.5.)
+- **One assist source.** The assister is the player who threw the last pass before the make, and only when the shooter releases within `ASSIST_WINDOW_SECONDS` (2.5) of the catch, however many dribbles they took. There is no post-hoc assist roll — do not add one, and do not credit an assist on a self-created shot.
 - **Realized advantage is spacing-gated.** A cashed advantage only becomes a clean look on a spaced floor (`SPACING_ADVANTAGE_COEF`); in a packed paint the help recovers. Keep this centered/net-neutral.
 - **Late-clock degradation.** Under `SHOT_CLOCK_PRESSURE_THRESHOLD` the shot takes `SHOT_CLOCK_RUSH_PENALTY`. Preserve it.
 - **Net-neutral efficiency.** The chain must not quietly inflate scoring. Per-pass clock cost and per-pass turnover risk carry that constraint. If turnovers spike implausibly in `npm run profile`, the signal is usually that the advantage bonus is too generous — tune the bonus, don't suppress turnovers to mask it.
@@ -163,7 +163,7 @@ Note: `profile`, `calibrate`, and the harnesses consume the **gitignored** `data
 - Don't hand-assign stats or fill in the no-op `addXStats` stubs.
 - Don't sum player ratings to value a lineup.
 - Don't reintroduce a post-hoc assist roll, or credit an assist to anyone but the last passer inside the assist window.
-- Don't end a half-court possession on an action count — the shot clock ends it. Don't extend the transition chain past `MAX_EXTRA_PASSES`.
+- Don't end a half-court possession on an action count — the shot clock ends it.
 - Don't add RNG to `spacing.ts`.
 - Don't scatter tuning numbers through the code — they go in `constants.ts`.
 - Don't ship an engine change without re-running calibration.

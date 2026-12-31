@@ -1,13 +1,17 @@
 /**
- * Half-court touch loop (S4.3) and its defense (S4.4): the clock, the ball and
- * the matchups have to add up on every play, each possession must own its random
- * rolls, and every steal, block and foul must come from a defender in a position
- * to make it.
+ * The touch loop (S4.3), its defense (S4.4), and rebounds, second chances and
+ * fast breaks (S4.5a): the clock, the ball and the matchups have to add up on
+ * every play, each possession must own its random rolls, and every steal, block,
+ * foul and rebound must come from a player in a position to make it.
+ *
+ * Its parts do not depend on each other, so each runs in a process of its own.
  *
  * Run: node --import tsx scripts/test-touch-loop.ts
  */
+import { fork } from 'child_process';
 import { readFile } from 'fs/promises';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import { GameDiagObserver, simulateGame } from '../src/engine';
 import { PLAY_TYPE_SHOT_ZONES, POINTS_BY_ZONE, TEAM_FOUL_BONUS_THRESHOLD, TOUCH_FLIGHT_SECONDS } from '../src/engine/constants';
 import { generateSchedule } from '../src/engine/schedule';
@@ -19,12 +23,15 @@ import { SeededRNG, possessionSeed } from '../src/lib/rng';
 import { PlayByPlayEvent } from '../src/models/game';
 import { Player } from '../src/models/player';
 import { DefensiveSystem, Team } from '../src/models/team';
+import { LiveBallChecks, checkReboundMechanics, foulTroubleGames, sixthFouls } from './live-ball-checks';
 
 const GAMES = 150;
 const MAX_BACKED_OUT = 0.12; // share of won drives the handler then backs out
 const MAX_SLOT_SHARE = 0.35; // of penalty free throws; the first player in the lineup used to take nearly all
 const AB_GAMES = 60;
 const USAGE_GAMES = 60;
+const FOUL_GAMES = 120;
+const MIN_LIVE_SIXTH_FOULS = 20;
 const USAGE_MIN_RATIO = 1.25; // shots beside low-usage teammates against high-usage ones
 
 const failures = new Map<string, { count: number; first: string }>();
@@ -47,6 +54,8 @@ const openness = { open: { n: 0, beaten: 0, wide: 0 }, other: { n: 0, beaten: 0,
 const fouls = { 2: { made: 0, onMade: 0, missed: 0, onMissed: 0 }, 3: { made: 0, onMade: 0, missed: 0, onMissed: 0 } };
 const slots = new Map<number, number>();
 let switches = 0;
+let scrambles = 0;
+let breakDecisions = 0;
 
 const rosters = new Map<string, Player[]>();
 const nameOf = new Map<string, string>();
@@ -66,20 +75,20 @@ function checkClock(events: PlayByPlayEvent[], where: string): void {
       check('a fast break needs a live ball', prev.quarter === e.quarter && (prev.stealPlayerId !== undefined
         || (prev.reboundType === 'defensive' && prev.reboundPlayerId !== undefined)), at);
     }
-    if (e.outcome === 'foul' && e.ballLocation === undefined && e.type !== 'transition') {
+    if (e.outcome === 'foul' && e.ballLocation === undefined) {
       check('an early foul beats the shot clock', e.shotClock > 0 || e.gameClock === 0, at);
     }
     if (prev?.outcome === 'drive' && prev.ballLocation === 'paint') {
       wonDrives++;
       if (e.outcome === 'hold') backedOut++;
     }
-    if (e.ballLocation === undefined) return; // transition, or an up-front foul
+    if (e.ballLocation === undefined) return; // an intentional or loose-ball foul
     check('the clock ends on zero or above', e.gameClock >= 0 && e.shotClock >= 0, at);
     if (e.turnoverType === 'shot_clock_violation') check('a violation means the shot clock ran out', e.shotClock === 0 && e.gameClock > 0, at);
     if (e.outcome === 'end_of_period') check('a period ends with its clock at zero', e.gameClock === 0, at);
 
     // Time: every second between two events belongs to the touch or to a pass in the air.
-    if (same && e.secondsHeld !== undefined && e.ballLocation !== 'backcourt') {
+    if (same && e.secondsHeld !== undefined) {
       const keeps = prev!.outcome === 'hold' || prev!.outcome === 'drive';
       const thrown = e.outcome === 'pass' || e.stealCause === 'bad_pass' || e.turnoverType === 'bad_pass';
       const expected = e.secondsHeld - (keeps ? prev!.secondsHeld! : 0) + (thrown ? TOUCH_FLIGHT_SECONDS : 0);
@@ -92,13 +101,14 @@ function checkClock(events: PlayByPlayEvent[], where: string): void {
     }
 
     if (e.outcome === 'drive' && (prev?.outcome === 'hold' || prev?.outcome === 'pass' || prev?.outcome === 'drive')) {
-      check('a drive starts on the perimeter', prev.ballLocation !== 'paint', at);
+      // A step in the backcourt is the one that brings it over, unless it was a pass to someone still there.
+      check('a drive starts on the perimeter', prev.ballLocation !== 'paint' && !(prev.outcome === 'pass' && prev.ballLocation === 'backcourt'), at);
     }
     if (e.shotZone) {
       const paint = e.ballLocation === 'paint';
       const allowed = paint ? ['rim', 'short_midrange'].includes(e.shotZone)
         : e.shotZone !== 'rim' && !(e.dribbles! > 0 && e.shotZone === 'corner_three');
-      check('every shot is possible from where the ball is', allowed && e.shotStyle === (paint ? 'paint' : 'jumper'), at);
+      check('every shot is possible from where the ball is', allowed && e.ballLocation !== 'backcourt' && e.shotStyle === (paint ? 'paint' : 'jumper'), at);
     }
   });
 }
@@ -122,11 +132,13 @@ function watch(onDecisionCap: () => void) {
   let written = 0;
   const decisions: Seen[] = [];
   const whistles = new Set<number>(); // events written before each dead ball, the only time players can change
+  const selections: Parameters<LiveBallChecks['addGame']>[0]['selections'] = [];
   const observer: GameDiagObserver = {
+    onInitialSelection: (info) => selections.push({ at: written, info }),
     onDecisionCap, onEvent: () => written++, onDeadBall: () => whistles.add(written),
     onDecision: (d) => decisions.push({ ...d, rolls: rollCount }),
   };
-  return { decisions, whistles, observer };
+  return { decisions, whistles, selections, observer };
 }
 
 const isStep = (e: PlayByPlayEvent) => e.outcome === 'pass' || e.outcome === 'hold' || e.outcome === 'drive';
@@ -134,6 +146,7 @@ const isStep = (e: PlayByPlayEvent) => e.outcome === 'pass' || e.outcome === 'ho
 /** Each decision knows who guards whom; the event it led to must fit. */
 function checkDefense(events: PlayByPlayEvent[], decisions: Seen[], whistles: Set<number>, starters: string[], where: string): void {
   const starts = new Map<string, { at: number; men: ReadonlyMap<string, string> }>(); // each offense's last possession start
+  const sixth = [...sixthFouls(events)];
   decisions.forEach((d, i) => {
     const e = events[d.eventIndex];
     const before = decisions[i - 1] as Seen | undefined;
@@ -146,7 +159,8 @@ function checkDefense(events: PlayByPlayEvent[], decisions: Seen[], whistles: Se
     const changed = same ? [...d.guarding].filter(([p, g]) => before!.guarding.get(p) !== g) : [];
     if (same && d.eventIndex === before!.eventIndex + 1 && isStep(events[before!.eventIndex])) {
       const by = events[before!.eventIndex];
-      const trade = by.description.includes(' trade men');
+      const trade = / trade men$/.test(by.description);
+      if (by.type === 'transition') breakDecisions++;
       check('assignments change only when two defenders trade men', trade
         ? by.outcome === 'pass' && changed.length === 2 && changed.every(([p]) => p === by.primaryPlayerId || p === by.openPlayerId)
           && d.guarding.get(by.openPlayerId!) === before!.guarding.get(by.primaryPlayerId)
@@ -156,11 +170,25 @@ function checkDefense(events: PlayByPlayEvent[], decisions: Seen[], whistles: Se
     }
     if (!same) {
       const previous = starts.get(e.possessionTeamId);
-      // With no whistle in between, the same ten players are still out there.
-      if (previous && ![...whistles].some((w) => w > previous.at && w <= d.eventIndex)) {
-        check('switches end with the possession; set matchups go on', [...d.guarding].every(([p, g]) => previous.men.get(p) === g), at);
+      // Getting back on a break, the defender now on the ball may have traded with one other. Undo it to see who was meant to guard whom.
+      const men = new Map(d.guarding);
+      const scramble = / and (.+) trade men getting back\. /.exec(e.description);
+      if (scramble) {
+        scrambles++;
+        const other = [...d.guarding].find(([p, g]) => p !== d.handlerId && nameOf.get(g) === scramble[1]);
+        check('men are traded getting back only on a break, with the defender now on the ball', e.type === 'transition' && other !== undefined
+          && e.description.startsWith(`${nameOf.get(guard)} and `), at);
+        if (other) men.set(d.handlerId, other[1]).set(other[0], guard);
       }
-      starts.set(e.possessionTeamId, { at: d.eventIndex, men: d.guarding });
+      // With no whistle in between, the same ten players are still out there. A sixth foul can also bring one on.
+      const sameTen = previous && previous.men.size === men.size && [...men].every(([p, g]) => previous.men.has(p) && [...previous.men.values()].includes(g));
+      if (previous && !(scramble && new Set(men.values()).size < 5) && ![...whistles].some((w) => w > previous.at && w <= d.eventIndex)) {
+        check('the same ten stay on until a whistle or a sixth foul', sameTen === true || sixth.some((at) => at >= previous.at && at < d.eventIndex), at);
+        if (sameTen) check('switches end with the possession; set matchups go on', [...men].every(([p, g]) => previous.men.get(p) === g), at);
+      }
+      // A short-handed defender covers two, so their name does not say which man was traded.
+      if (scramble && new Set(men.values()).size < 5) starts.delete(e.possessionTeamId);
+      else starts.set(e.possessionTeamId, { at: d.eventIndex, men });
     }
 
     // Who made the play.
@@ -219,7 +247,7 @@ function checkDefense(events: PlayByPlayEvent[], decisions: Seen[], whistles: Se
 }
 
 /** What the mechanics do in lineups built to show them. */
-function checkMechanics(home: Team, away: Team, five: Player[]): void {
+function checkMechanics(home: Team, away: Team, five: Player[], part: 'defense' | 'boards'): void {
   const build = (side: string, changes: (p: Player, i: number) => Partial<Omit<Player, 'ratings' | 'tendencies'>> & { ratings?: Partial<Player['ratings']>; tendencies?: Partial<Player['tendencies']> }) =>
     (['PG', 'SG', 'SF', 'PF', 'C'] as const).map((position, i): Player => {
       const flat = Object.fromEntries(Object.keys(five[0].ratings).map((k) => [k, 45])) as unknown as Player['ratings'];
@@ -232,7 +260,11 @@ function checkMechanics(home: Team, away: Team, five: Player[]): void {
     rotation: { starters: ps.map((p) => p.id) as Team['rotation']['starters'], rotationOrder: ps.map((p) => p.id), minuteTargets: Object.fromEntries(ps.map((p) => [p.id, 48])) },
     defensiveSystem: { ...t.defensiveSystem, ...system },
   });
-  /** Half-court events of the home offense, over many seeds. */
+  if (part === 'boards') {
+    checkReboundMechanics(check, report, home, away, build, lineup, AB_GAMES * 2);
+    return;
+  }
+  /** What happens with the ball when the home team has it, over many seeds. */
   const attack = (off: Player[], def: Player[], system: Partial<DefensiveSystem> = {}): PlayByPlayEvent[] => {
     const all: PlayByPlayEvent[] = [];
     for (let seed = 1; seed <= AB_GAMES * 4; seed++) {
@@ -296,6 +328,7 @@ function checkMechanics(home: Team, away: Team, five: Player[]): void {
   report.push(`High intensity against low: ${hard.steals} steals against ${soft.steals}, ${hard.called} fouls against ${soft.called}`);
   check('more intensity brings steals and fouls', hard.steals > soft.steals && hard.called > soft.called, () => ({ hard, soft }));
 }
+
 /** Record the starting state of each random stream, in the order the game first uses them. */
 function streamStarts(run: (current: () => SeededRNG) => void): number[] {
   const starts: number[] = [];
@@ -318,13 +351,67 @@ function streamStarts(run: (current: () => SeededRNG) => void): number[] {
   return starts;
 }
 
+const PARTS = ['games', 'fouls', 'usage', 'defense', 'boards'] as const;
+type Part = (typeof PARTS)[number];
+interface PartResult { checked: [string, number][]; failures: [string, { count: number; first: string }][]; report: string[] }
+
+/** Run every part at once and put the results together, in a fixed order. */
 async function main(): Promise<void> {
+  const part = PARTS.find((p) => process.argv[2] === `--part=${p}`);
+  if (part) {
+    await runPart(part);
+    const result: PartResult = { checked: [...checked], failures: [...failures], report };
+    process.send!(result, () => process.disconnect());
+    return;
+  }
+  const results = await Promise.all(PARTS.map((p) => new Promise<PartResult>((resolve, reject) => {
+    const child = fork(fileURLToPath(import.meta.url), [`--part=${p}`], { execArgv: ['--import', 'tsx'] });
+    child.on('message', (m) => resolve(m as PartResult));
+    child.on('exit', (code) => reject(new Error(`part ${p} ended with code ${code} and no result`)));
+  })));
+  console.log(`${GAMES} games, plus 10 short-handed and ${FOUL_GAMES} in foul trouble`);
+  for (const line of results.flatMap((r) => r.report)) console.log(line);
+  console.log('');
+  const failed = new Map(results.flatMap((r) => r.failures));
+  const counts = new Map<string, number>();
+  for (const [rule, n] of results.flatMap((r) => r.checked)) counts.set(rule, (counts.get(rule) ?? 0) + n);
+  for (const [rule, n] of counts) {
+    const f = failed.get(rule);
+    console.log(`${f ? 'FAIL' : '  ok'}  ${rule} (${n})${f ? `: ${f.count} failures, first: ${f.first}` : ''}`);
+  }
+  console.log(failed.size === 0 ? '\nTOUCH LOOP PASSED' : '\nTOUCH LOOP FAILED');
+  process.exitCode = failed.size === 0 ? 0 : 1;
+}
+
+async function runPart(part: Part): Promise<void> {
   const dir = path.join(process.cwd(), 'data');
   const teams: Team[] = JSON.parse(await readFile(path.join(dir, 'teams.json'), 'utf-8'));
   const players: Player[] = JSON.parse(await readFile(path.join(dir, 'players.json'), 'utf-8'));
   const teamById = new Map(teams.map((t) => [t.id, t]));
   for (const p of players) nameOf.set(p.id, `${p.firstName} ${p.lastName}`);
   const roster = (id: string) => players.filter((p) => p.teamId === id);
+  const home = teams[0], away = teams[1];
+  const five = (t: Team) => t.rotation.starters.map((id) => players.find((p) => p.id === id)!);
+  const offense = five(home), defense = five(away);
+  if (part === 'usage') return checkUsage(home, away, offense, defense);
+  if (part === 'defense' || part === 'boards') {
+    for (const t of [home, away]) rosters.set(t.id, roster(t.id));
+    return checkMechanics(home, away, offense, part);
+  }
+
+  const teamOf = new Map(players.map((p) => [p.id, p.teamId as string]));
+  const liveBall = new LiveBallChecks(check, teamOf, new Map(players.map((p) => [p.id, p.position])));
+  if (part === 'fouls') {
+    // Sixth fouls with a live rebound are rare, so play games that are full of them.
+    for (const { play, where } of foulTroubleGames(home, away, (t) => roster(t.id), FOUL_GAMES)) {
+      const { decisions, whistles, selections, observer } = watch(() => undefined);
+      liveBall.addGame({ events: play(observer), decisions, whistles, selections, where });
+    }
+    const { liveSixthFouls } = liveBall;
+    report.push(`Games in foul trouble had ${liveSixthFouls} sixth fouls with a live rebound`);
+    check('sixth fouls with a live rebound were seen', liveSixthFouls >= MIN_LIVE_SIXTH_FOULS, () => liveSixthFouls);
+    return;
+  }
   const rng = new SeededRNG(4303);
   const games = generateSchedule(teams, rng).slice(0, GAMES).map((g) => ({
     home: teamById.get(g.homeTeamId)!, away: teamById.get(g.awayTeamId)!, seed: rng.nextInt(1, 2_000_000_000), id: g.id,
@@ -334,9 +421,10 @@ async function main(): Promise<void> {
   games.forEach((g, n) => {
     const play = (diag?: GameDiagObserver) => simulateGame(
       g.home, g.away, roster(g.home.id), roster(g.away.id), g.id, 'touch', 'touch', g.seed, new Map(), diag);
-    const { decisions, whistles, observer } = watch(() => capped++);
+    const { decisions, whistles, selections, observer } = watch(() => capped++);
     const events = countingRolls(() => play(observer).playByPlay);
     checkClock(events, g.id);
+    liveBall.addGame({ events, decisions, whistles, selections, where: g.id });
     checkDefense(events, decisions, whistles, g.home.rotation.starters.concat(g.away.rotation.starters as string[]) as string[], g.id);
 
     const possessions = events[events.length - 1].possessionNumber;
@@ -362,9 +450,6 @@ async function main(): Promise<void> {
   }
 
   // Matchups: one each at full strength, kept once set, shared when short-handed.
-  const home = teams[0], away = teams[1];
-  const five = (t: Team) => t.rotation.starters.map((id) => players.find((p) => p.id === id)!);
-  const offense = five(home), defense = five(away);
   for (let seed = 1; seed <= 200; seed++) {
     const first = assignMatchups(offense, defense, new Map(), new SeededRNG(seed));
     check('five defenders take one player each', new Set(first.values()).size === 5, () => seed);
@@ -406,30 +491,14 @@ async function main(): Promise<void> {
   // Short-handed games finish: five-man rosters that lose players for good.
   for (let seed = 1; seed <= 10; seed++) {
     const exits = new Map([[offense[0].id, 300], [offense[1].id, 900], [defense[2].id, 600]]);
-    const { decisions, whistles, observer } = watch(() => capped++);
+    const { decisions, whistles, selections, observer } = watch(() => capped++);
     const sim = countingRolls(() => simulateGame(home, away, offense, defense, 'short', 'touch', 'touch', seed, exits, observer));
     checkClock(sim.playByPlay, `short-handed ${seed}`);
     checkDefense(sim.playByPlay, decisions, whistles, [], `short-handed ${seed}`);
+    liveBall.addGame({ events: sim.playByPlay, decisions, whistles, selections, where: `short-handed ${seed}` }, false);
     check('short-handed games finish', sim.playByPlay[sim.playByPlay.length - 1].quarter >= 4 && sim.result.homeScore !== sim.result.awayScore, () => seed);
   }
   check('the decision cap is never reached', capped === 0, () => capped);
-
-  // One ball: the same player shoots more beside low-usage teammates.
-  const star = offense[0];
-  const shotsBeside = (usageRate: number) => {
-    const lineup = offense.map((p) => (p === star ? p : { ...p, tendencies: { ...p.tendencies, usageRate } }));
-    let shots = 0;
-    for (let seed = 1; seed <= USAGE_GAMES; seed++) {
-      const sim = simulateGame(home, away, lineup, defense, 'usage', 'touch', 'touch', seed);
-      shots += sim.boxScore.homeTeam.players.find((l) => l.playerId === star.id)!.stats.fieldGoalsAttempted;
-    }
-    return shots / USAGE_GAMES;
-  };
-  const besideLow = shotsBeside(0.12), besideHigh = shotsBeside(0.30);
-  check('a player shoots more beside low-usage teammates', besideLow > besideHigh * USAGE_MIN_RATIO, () => ({ besideLow, besideHigh }));
-
-  for (const t of [home, away]) rosters.set(t.id, roster(t.id));
-  checkMechanics(home, away, offense);
 
   // Openness: odds that are odds, at the edges of every input.
   const extremes = [-2, -1, 0, 1, 2];
@@ -455,16 +524,27 @@ async function main(): Promise<void> {
   check('penalty free throws are spread over the lineup', topSlot < MAX_SLOT_SHARE, () => [...slots]);
   report.push(`Threes straight off a pass out of help were open ${pct(open.wide / open.n)} of the time for the player left open, ${pct(other.wide / other.n)} for others`);
   report.push(`The lineup slot with the most penalty free throws took ${pct(topSlot)} of them`);
+  check('men are traded getting back', scrambles > 100, () => scrambles);
+  check('decisions on a break were counted', breakDecisions > 1000, () => breakDecisions);
+  liveBall.finish(report);
+}
 
-  console.log(`${GAMES} games, plus 10 short-handed`);
-  for (const line of report) console.log(line);
-  console.log(`Shots per game for one player: ${besideLow.toFixed(1)} beside low-usage teammates, ${besideHigh.toFixed(1)} beside high-usage ones\n`);
-  for (const [rule, n] of checked) {
-    const f = failures.get(rule);
-    console.log(`${f ? 'FAIL' : '  ok'}  ${rule} (${n})${f ? `: ${f.count} failures, first: ${f.first}` : ''}`);
-  }
-  console.log(failures.size === 0 ? '\nTOUCH LOOP PASSED' : '\nTOUCH LOOP FAILED');
-  process.exitCode = failures.size === 0 ? 0 : 1;
+/** One ball: the same player shoots more beside low-usage teammates. */
+function checkUsage(home: Team, away: Team, offense: Player[], defense: Player[]): void {
+  const star = offense[0];
+  const shotsBeside = (usageRate: number) => {
+    const lineup = offense.map((p) => (p === star ? p : { ...p, tendencies: { ...p.tendencies, usageRate } }));
+    let shots = 0;
+    for (let seed = 1; seed <= USAGE_GAMES; seed++) {
+      const sim = simulateGame(home, away, lineup, defense, 'usage', 'touch', 'touch', seed);
+      shots += sim.boxScore.homeTeam.players.find((l) => l.playerId === star.id)!.stats.fieldGoalsAttempted;
+    }
+    return shots / USAGE_GAMES;
+  };
+  const besideLow = shotsBeside(0.12), besideHigh = shotsBeside(0.30);
+  check('a player shoots more beside low-usage teammates', besideLow > besideHigh * USAGE_MIN_RATIO, () => ({ besideLow, besideHigh }));
+
+  report.push(`Shots per game for one player: ${besideLow.toFixed(1)} beside low-usage teammates, ${besideHigh.toFixed(1)} beside high-usage ones`);
 }
 
 main().catch((e) => { console.error(e); process.exit(1); });

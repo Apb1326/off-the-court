@@ -2,17 +2,16 @@ import { Player } from '@/models/player';
 import { OffensiveSystem, DefensiveSystem } from '@/models/team';
 import { ClockState, advanceClock } from './clock';
 import { resolveFreeThrows } from './shot';
-import { selectDefender, selectPlayType, selectPrimaryPlayer, checkTransitionOpportunity, explainPlayTypeSelection, getTransitionOpportunityChance } from './play-types';
+import { selectPlayType, selectPrimaryPlayer, checkTransitionOpportunity, explainPlayTypeSelection, getTransitionOpportunityChance } from './play-types';
 import { buildContext, shouldIntentionalFoul } from './tactics';
 import { rimProtection, defensivePressure } from './defense';
 import {
   GameState, PossessionResult, addFoulStat, addFreeThrowStats, addScore, addTeamFoul, createEvent, updateState,
 } from './game-state';
 import { isInPenalty, nonShootingFoul } from './foul-outcome';
+import { afterFreeThrows } from './live-ball';
 import { playTouches } from './touch/loop';
-import { playTransitionChain } from './transition-chain';
 import {
-  TRANSITION_NON_SHOOTING_FOUL_RATE,
   COAST_LEAD_START, COAST_LEAD_FULL, COAST_SHOT_EFFORT_MAX,
 } from './constants';
 
@@ -57,6 +56,19 @@ export function simulatePossession(
     (Math.abs(scoreDiff) - COAST_LEAD_START) / (COAST_LEAD_FULL - COAST_LEAD_START)));
   const coastMod = -Math.sign(scoreDiff) * COAST_SHOT_EFFORT_MAX * coastRamp;
 
+  // A foul called on the last miss comes first, with no time passing. The ball is
+  // dead, so a team that has just won it starts in its own backcourt.
+  if (state.looseBallFoul) {
+    const { fouler, fouled } = state.looseBallFoul;
+    state.looseBallFoul = undefined;
+    const last = state.playByPlay[state.playByPlay.length - 1];
+    return nonShootingFoul(state, {
+      fouler, fouled, clock: state.clock, playType: 'isolation', isHome, offense: offPlayers, defense: defPlayers,
+      how: 'going for the rebound over', touch: { looseBall: true, miscPlay: true },
+      resumes: last?.possessionNumber === state.possessionNumber ? 'perimeter' : 'backcourt',
+    });
+  }
+
   // Intentional foul: the trailing defense fouls late to stop the clock and get
   // the ball back, sending the ball handler to the line.
   if (shouldIntentionalFoul(-scoreDiff, ctx.secondsLeft)) {
@@ -70,14 +82,13 @@ export function simulatePossession(
     event.freeThrowsMade = ft.made;
     event.freeThrowsAttempted = ft.attempted;
     event.points = ft.made;
+    event.miscPlay = true;
     const ns = updateState(state, clock, event);
     addScore(ns, isHome, ft.made);
     addFoulStat(ns, fouler.id);
     addFreeThrowStats(ns, fouled.id, ft.made, ft.attempted);
     addTeamFoul(ns, !isHome, state.clock.quarter);
-    ns.previousPossessionTurnover = false;
-    ns.previousPossessionLongRebound = false;
-    return { state: ns, switchPossession: true, isDeadBall: true };
+    return afterFreeThrows(ns, event, ft, fouler.id, offPlayers, defPlayers);
   }
 
   // Check for transition opportunity
@@ -85,6 +96,7 @@ export function simulatePossession(
     offPlayers,
     state.previousPossessionTurnover,
     state.previousPossessionLongRebound,
+    state.previousPossessionFreeThrowRebound,
     state.rng,
   );
 
@@ -103,6 +115,7 @@ export function simulatePossession(
     isTransitionOpportunity: isTransition,
     previousPossessionWasTurnover: state.previousPossessionTurnover,
     previousPossessionWasLongRebound: state.previousPossessionLongRebound,
+    previousPossessionWasFreeThrowRebound: state.previousPossessionFreeThrowRebound,
     transitionChance: getTransitionOpportunityChance(offPlayers),
     breakdown: explainPlayTypeSelection(offPlayers, offensiveSystem, situation),
   });
@@ -115,17 +128,8 @@ export function simulatePossession(
     primaryPosition: primaryPlayer.position,
   });
 
-  // A fast break can be stopped by a foul before it develops. In the half court
-  // these fouls happen inside the touch loop. (Until S4.5 gives transition touches.)
-  if (isTransition && state.rng.nextBool(TRANSITION_NON_SHOOTING_FOUL_RATE)) {
-    return nonShootingFoul(state, {
-      fouler: selectDefender(defPlayers, primaryPlayer, state.rng, playType), fouled: primaryPlayer,
-      clock: advanceClock(state.clock, foulTime(state.clock, state.rng.nextInt(2, 5))), playType: 'isolation', isHome,
-    });
-  }
-
-  const shared = { playType, primaryPlayer, offPlayers, defPlayers, isHome, ctx, pressure, rimDeterrence, offMomentum, coastMod, defensiveSystem };
-  return isTransition
-    ? playTransitionChain(state, shared)
-    : playTouches(state, { ...shared, inPenalty: isInPenalty(state, isHome) });
+  return playTouches(state, {
+    playType, primaryPlayer, offPlayers, defPlayers, isHome, ctx, pressure, rimDeterrence, offMomentum, coastMod, defensiveSystem,
+    isBreak: isTransition, inPenalty: isInPenalty(state, isHome),
+  });
 }

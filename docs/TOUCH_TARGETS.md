@@ -34,6 +34,16 @@ spelled out there and are the commonly published tracking definitions.
 | Foul that gave free throws | A "Personal" or "Loose Ball" foul row with an opponent's free throw at the same period and clock | A `foul` event with free throws and no shot zone, intentional fouls left out |
 | Block by distance | A missed shot with a block row next to it, by the shot's listed distance in feet | The shot zone. Rim and short midrange together match 0-9 feet only roughly |
 | And-one | A made field goal followed by "Free Throw 1 of 1" by the same player within 10 seconds of game clock | The `and_one` outcome |
+| Live rebound | A rebound row after a missed field goal or a missed last free throw. Team rebounds with 0.5 seconds or less left in a period are bookkeeping and left out. Technical, flagrant and clear-path free throws leave no live ball | A rebound on a `missed_shot` or on the event that holds the free throws, with the same clock rule for team rebounds |
+| Kind of miss | The listed distance of the missed shot: 0-3 feet, 4-9 feet, longer twos, threes. A blocked shot is its own group and is left out of the distance groups | The shot zone: rim for 0-3 feet and any three for threes. The zones cut the other twos at 14 feet, not 10, so short and long midrange match 4-9 feet and longer twos only roughly |
+| Team rebound | A rebound row with no player: the ball went out of bounds or a loose-ball foul was called. The rows here are after missed field goals | A rebound with a type and no player |
+| Loose-ball foul on a miss | A "Loose Ball" foul row at the same clock as a team rebound, after a miss. The side is the fouler's | A `foul` event marked `looseBall` |
+| Rebounds by position and kind of miss | Player rebounds of missed field goals per 36 minutes of every player listed at that position, with no minutes filter | Same rule |
+| Shot after a rebound or steal | Seconds on the game clock from that row to the shooting team's next shot. Rebounds are by a player, off a field goal or, for the defense, a free throw too. Clocks are whole seconds until the last minute, so a one-second band is not reliable | Same rule, with clocks in tenths rounded up to whole seconds |
+| Play | Ends at a shot, a turnover or a trip to the line; an offensive rebound starts a new play. Synergy shares leave out its miscellaneous group and, because they were not collected, putbacks | Counted the same way, not by possession. Miscellaneous plays and putbacks are left out of the shares |
+| Post touch, paint touch | A touch that starts within 12 feet facing away from the basket, or in the paint (commonly published tracking definitions); results are the shots, passes, turnovers and fouls the NBA lists for them, which do not sum to one | None yet |
+| Screen assist | A screen that leads directly to a teammate's made field goal (glossary) | None yet |
+| Charge, other offensive foul | "Offensive Charge" and "Offensive" foul rows. The second group includes illegal screens, which are not listed apart | An offensive foul in the engine is a charge |
 
 ## Limits of the data
 
@@ -305,6 +315,137 @@ spelled out there and are the commonly published tracking definitions.
 | Assists, SF | 3.39 | 3.50 | 3.22 | 3.46 | INFORMATIONAL |
 | Assists, PF | 3.25 | 3.45 | 3.34 | 2.93 | INFORMATIONAL |
 | Assists, C | 3.30 | 3.10 | 3.31 | 3.45 | INFORMATIONAL |
+
+### Rebounds
+
+| Measure | Pooled | 2023-24 | 2024-25 | 2025-26 | Tier |
+|---|---|---|---|---|---|
+| Offense's share of live rebounds, missed field goals | 29.1% | 28.2% | 29.1% | 30.1% | INFORMATIONAL |
+| The same, 0-3 ft | 37.6% | 37.4% | 37.4% | 38.0% | INFORMATIONAL |
+| The same, 4-9 ft | 32.3% | 32.1% | 32.1% | 32.8% | INFORMATIONAL |
+| The same, longer twos | 24.0% | 22.5% | 24.3% | 25.3% | INFORMATIONAL |
+| The same, threes | 25.3% | 23.6% | 25.3% | 26.8% | INFORMATIONAL |
+| The same, blocked shots | 41.1% | 41.0% | 41.1% | 41.3% | INFORMATIONAL |
+| Offensive team rebounds, live ball | 2.77 | 2.62 | 2.76 | 2.92 | INFORMATIONAL |
+| Defensive team rebounds, live ball | 2.21 | 2.10 | 2.21 | 2.33 | INFORMATIONAL |
+| Defensive rebounds of a missed last free throw | 2.10 | 2.07 | 2.06 | 2.17 | INFORMATIONAL |
+| Offensive rebounds of a missed last free throw | 0.31 | 0.27 | 0.31 | 0.34 | INFORMATIONAL |
+| Loose-ball fouls on a miss, by the defense | 0.63 | 0.55 | 0.59 | 0.76 | INFORMATIONAL |
+| Loose-ball fouls on a miss, by the offense | 0.42 | 0.40 | 0.40 | 0.45 | INFORMATIONAL |
+
+### Rebounds per 36 by position and kind of miss
+
+| Measure | Pooled | 2023-24 | 2024-25 | 2025-26 | Tier |
+|---|---|---|---|---|---|
+| Offensive, 0-3 ft, PG | 0.11 | 0.11 | 0.11 | 0.11 | INFORMATIONAL |
+| Offensive, 0-3 ft, SG | 0.19 | 0.19 | 0.17 | 0.21 | INFORMATIONAL |
+| Offensive, 0-3 ft, SF | 0.27 | 0.27 | 0.28 | 0.26 | INFORMATIONAL |
+| Offensive, 0-3 ft, PF | 0.53 | 0.56 | 0.50 | 0.54 | INFORMATIONAL |
+| Offensive, 0-3 ft, C | 0.74 | 0.81 | 0.74 | 0.69 | INFORMATIONAL |
+| Offensive, 4-9 ft, PG | 0.12 | 0.12 | 0.12 | 0.12 | INFORMATIONAL |
+| Offensive, 4-9 ft, SG | 0.19 | 0.17 | 0.19 | 0.21 | INFORMATIONAL |
+| Offensive, 4-9 ft, SF | 0.25 | 0.25 | 0.26 | 0.25 | INFORMATIONAL |
+| Offensive, 4-9 ft, PF | 0.53 | 0.53 | 0.55 | 0.49 | INFORMATIONAL |
+| Offensive, 4-9 ft, C | 0.77 | 0.75 | 0.81 | 0.77 | INFORMATIONAL |
+| Offensive, longer twos, PG | 0.12 | 0.12 | 0.12 | 0.12 | INFORMATIONAL |
+| Offensive, longer twos, SG | 0.17 | 0.15 | 0.16 | 0.19 | INFORMATIONAL |
+| Offensive, longer twos, SF | 0.20 | 0.19 | 0.20 | 0.21 | INFORMATIONAL |
+| Offensive, longer twos, PF | 0.39 | 0.40 | 0.39 | 0.38 | INFORMATIONAL |
+| Offensive, longer twos, C | 0.57 | 0.61 | 0.53 | 0.57 | INFORMATIONAL |
+| Offensive, threes, PG | 0.47 | 0.42 | 0.48 | 0.52 | INFORMATIONAL |
+| Offensive, threes, SG | 0.60 | 0.56 | 0.58 | 0.66 | INFORMATIONAL |
+| Offensive, threes, SF | 0.73 | 0.64 | 0.77 | 0.78 | INFORMATIONAL |
+| Offensive, threes, PF | 1.03 | 0.97 | 1.07 | 1.06 | INFORMATIONAL |
+| Offensive, threes, C | 1.31 | 1.18 | 1.36 | 1.38 | INFORMATIONAL |
+| Offensive, blocked shots, PG | 0.11 | 0.11 | 0.11 | 0.11 | INFORMATIONAL |
+| Offensive, blocked shots, SG | 0.14 | 0.13 | 0.14 | 0.15 | INFORMATIONAL |
+| Offensive, blocked shots, SF | 0.17 | 0.17 | 0.16 | 0.17 | INFORMATIONAL |
+| Offensive, blocked shots, PF | 0.23 | 0.25 | 0.23 | 0.21 | INFORMATIONAL |
+| Offensive, blocked shots, C | 0.30 | 0.33 | 0.28 | 0.30 | INFORMATIONAL |
+| Defensive, 0-3 ft, PG | 0.31 | 0.33 | 0.30 | 0.32 | INFORMATIONAL |
+| Defensive, 0-3 ft, SG | 0.35 | 0.37 | 0.34 | 0.34 | INFORMATIONAL |
+| Defensive, 0-3 ft, SF | 0.49 | 0.49 | 0.49 | 0.48 | INFORMATIONAL |
+| Defensive, 0-3 ft, PF | 0.78 | 0.80 | 0.79 | 0.75 | INFORMATIONAL |
+| Defensive, 0-3 ft, C | 0.84 | 0.94 | 0.87 | 0.74 | INFORMATIONAL |
+| Defensive, 4-9 ft, PG | 0.40 | 0.38 | 0.40 | 0.40 | INFORMATIONAL |
+| Defensive, 4-9 ft, SG | 0.44 | 0.44 | 0.44 | 0.43 | INFORMATIONAL |
+| Defensive, 4-9 ft, SF | 0.62 | 0.60 | 0.65 | 0.60 | INFORMATIONAL |
+| Defensive, 4-9 ft, PF | 1.10 | 1.12 | 1.14 | 1.02 | INFORMATIONAL |
+| Defensive, 4-9 ft, C | 1.20 | 1.21 | 1.22 | 1.18 | INFORMATIONAL |
+| Defensive, longer twos, PG | 0.58 | 0.63 | 0.55 | 0.57 | INFORMATIONAL |
+| Defensive, longer twos, SG | 0.64 | 0.67 | 0.62 | 0.64 | INFORMATIONAL |
+| Defensive, longer twos, SF | 0.82 | 0.87 | 0.79 | 0.79 | INFORMATIONAL |
+| Defensive, longer twos, PF | 1.22 | 1.27 | 1.17 | 1.22 | INFORMATIONAL |
+| Defensive, longer twos, C | 1.33 | 1.47 | 1.30 | 1.25 | INFORMATIONAL |
+| Defensive, threes, PG | 1.90 | 1.86 | 1.94 | 1.91 | INFORMATIONAL |
+| Defensive, threes, SG | 2.08 | 1.96 | 2.13 | 2.14 | INFORMATIONAL |
+| Defensive, threes, SF | 2.42 | 2.37 | 2.48 | 2.41 | INFORMATIONAL |
+| Defensive, threes, PF | 3.08 | 3.00 | 3.22 | 3.02 | INFORMATIONAL |
+| Defensive, threes, C | 3.41 | 3.38 | 3.56 | 3.30 | INFORMATIONAL |
+| Defensive, blocked shots, PG | 0.36 | 0.38 | 0.35 | 0.35 | INFORMATIONAL |
+| Defensive, blocked shots, SG | 0.33 | 0.35 | 0.33 | 0.32 | INFORMATIONAL |
+| Defensive, blocked shots, SF | 0.38 | 0.38 | 0.38 | 0.37 | INFORMATIONAL |
+| Defensive, blocked shots, PF | 0.49 | 0.51 | 0.49 | 0.48 | INFORMATIONAL |
+| Defensive, blocked shots, C | 0.48 | 0.53 | 0.47 | 0.44 | INFORMATIONAL |
+
+### Shots soon after winning the ball
+
+| Measure | Pooled | 2023-24 | 2024-25 | 2025-26 | Tier |
+|---|---|---|---|---|---|
+| Shots within 3 s of a player's offensive rebound | 6.51 | 6.38 | 6.45 | 6.71 | INFORMATIONAL |
+| Shots within 4 s of a steal | 2.13 | 1.94 | 2.21 | 2.25 | INFORMATIONAL |
+| Shots within 7 s of a steal | 4.25 | 3.93 | 4.40 | 4.43 | INFORMATIONAL |
+| Shots within 4 s of a player's defensive rebound | 3.96 | 4.12 | 3.85 | 3.91 | INFORMATIONAL |
+| Shots within 7 s of a player's defensive rebound | 10.32 | 10.50 | 10.28 | 10.19 | INFORMATIONAL |
+| Within 3 s of an offensive rebound, by the rebounder | 4.70 | 4.72 | 4.65 | 4.74 | INFORMATIONAL |
+| Within 3 s of an offensive rebound, FG% | 53.8% | 54.2% | 52.9% | 54.2% | INFORMATIONAL |
+| Within 3 s of an offensive rebound, by the rebounder, FG% | 57.1% | 57.4% | 56.3% | 57.6% | INFORMATIONAL |
+| Within 3 s of an offensive rebound, share that are threes | 23.0% | 21.5% | 23.5% | 24.1% | INFORMATIONAL |
+
+### How plays end
+
+| Measure | Pooled | 2023-24 | 2024-25 | 2025-26 | Tier |
+|---|---|---|---|---|---|
+| Spot-up, share of plays | 25.6% | 24.7% | 25.3% | 26.8% | INFORMATIONAL |
+| Transition, share of plays | 19.7% | 17.7% | 20.6% | 20.5% | INFORMATIONAL |
+| Pick-and-roll, ball handler, share of plays | 19.2% | 20.6% | 18.9% | 18.1% | INFORMATIONAL |
+| Isolation, share of plays | 8.2% | 8.2% | 8.0% | 8.3% | INFORMATIONAL |
+| Cut, share of plays | 7.3% | 7.0% | 7.4% | 7.5% | INFORMATIONAL |
+| Pick-and-roll, roll man, share of plays | 6.2% | 6.7% | 6.3% | 5.7% | INFORMATIONAL |
+| Handoff, share of plays | 5.5% | 5.9% | 5.5% | 5.1% | INFORMATIONAL |
+| Post-up, share of plays | 4.2% | 5.0% | 3.9% | 3.8% | INFORMATIONAL |
+| Off screen, share of plays | 4.1% | 4.2% | 4.0% | 4.1% | INFORMATIONAL |
+| Spot-up, points per play | 1.06 | 1.05 | 1.06 | 1.05 | INFORMATIONAL |
+| Transition, points per play | 1.14 | 1.14 | 1.13 | 1.14 | INFORMATIONAL |
+| Pick-and-roll, ball handler, points per play | 0.90 | 0.91 | 0.90 | 0.88 | INFORMATIONAL |
+| Isolation, points per play | 0.93 | 0.94 | 0.92 | 0.93 | INFORMATIONAL |
+| Cut, points per play | 1.32 | 1.32 | 1.31 | 1.32 | INFORMATIONAL |
+| Pick-and-roll, roll man, points per play | 1.13 | 1.16 | 1.10 | 1.13 | INFORMATIONAL |
+| Handoff, points per play | 0.95 | 0.94 | 0.95 | 0.95 | INFORMATIONAL |
+| Post-up, points per play | 1.01 | 1.00 | 1.01 | 1.02 | INFORMATIONAL |
+| Off screen, points per play | 1.00 | 1.03 | 1.00 | 0.99 | INFORMATIONAL |
+| Transition, plays lost to turnovers | 11.8% | 11.4% | 11.9% | 12.1% | INFORMATIONAL |
+
+### Post and paint touches
+
+| Measure | Pooled | 2023-24 | 2024-25 | 2025-26 | Tier |
+|---|---|---|---|---|---|
+| Post touches ending in a shot | 45.1% | 44.1% | 45.4% | 46.1% | INFORMATIONAL |
+| Post touches ending in a pass | 35.7% | 36.7% | 35.5% | 34.8% | INFORMATIONAL |
+| Post touches ending in a turnover | 6.4% | 6.3% | 6.5% | 6.5% | INFORMATIONAL |
+| Post touches ending in a foul | 7.4% | 7.5% | 7.4% | 7.2% | INFORMATIONAL |
+| Paint touches ending in a shot | 57.2% | 58.6% | 56.7% | 56.3% | INFORMATIONAL |
+| Paint touches ending in a pass | 26.7% | 25.2% | 27.4% | 27.3% | INFORMATIONAL |
+| Paint touches ending in a turnover | 5.1% | 5.0% | 5.2% | 5.2% | INFORMATIONAL |
+| Paint touches ending in a foul | 6.9% | 7.0% | 6.7% | 7.0% | INFORMATIONAL |
+
+### Screens and offensive fouls
+
+| Measure | Pooled | 2023-24 | 2024-25 | 2025-26 | Tier |
+|---|---|---|---|---|---|
+| Screen assists | 8.05 | 8.55 | 8.26 | 7.34 | INFORMATIONAL |
+| Charges | 0.35 | 0.41 | 0.33 | 0.30 | INFORMATIONAL |
+| Other offensive fouls, illegal screens included | 1.13 | 1.17 | 1.06 | 1.16 | INFORMATIONAL |
 
 ### Made baskets with a foul
 

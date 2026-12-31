@@ -81,11 +81,11 @@ Each touch draws a fixed set of rolls in a fixed order. A change inside one poss
 
 Notes for later phases:
 
-- **All phases:** `scripts/test-event-stream.ts` holds the event contract and `scripts/test-touch-loop.ts` the loop's. Pass times in transition are still counted back from the shot until S4.5a.
+- **All phases:** `scripts/test-event-stream.ts` holds the event contract and `scripts/test-touch-loop.ts` the loop's.
 - **S4.4 (done):** the gate and its results are in `docs/PROJECT_STATUS.md`. `contestOdds` in `src/engine/touch/openness.ts` is the only place openness is decided.
 - **Touch definition, corrected in S4.3:** a front-court touch *begins* in the front court. A player who carries the ball over half court has one touch, and it began in the back court. Counting it that way matches the NBA's own per-player numbers (correlation 0.96, against none for the old reading).
 - **S4.5 is two units**, split on 2026-12-29 so that rebounds and fast breaks are reviewed before screens go on top. The table of what counts as a play is in the S4.5a prompt and holds for both.
-- **S4.5a:** front-court touches include transition, so the 212.12 target cannot be judged until transition has touches. The half court alone is planned at 199 touches and 171 passes per team-game.
+- **S4.5a (done):** the gate and its results are in `docs/PROJECT_STATUS.md`. Breaks have touches now, so the 212.12 front-court target covers the whole game; the half court alone is planned at 199 touches and 171 passes per team-game. `src/engine/rebound.ts` is the only place a rebound is decided or priced, and S4.5b adds players who posted up, rolled or cut through its `Spots`. The `transition` entry removed from `PLAY_TYPE_EFFICIENCY_MOD` was worth 0.35 points of percentage on the average two and 0.26 on the average three; `putback` was never used. S4.5b counts these when it moves `TOUCH_CONTEST_SHIFT`.
 - Short-midrange shots carry a jumper or paint label (`shotStyle`). The 10-foot line that defines pull-ups and catch-and-shoot cuts through that zone; 31% of its attempts are from 10 feet or more.
 - **Openness bands, fixed before S4.4 was tuned:** open is 6+ feet, lightly contested 4–6, contested 2–4, heavily contested 0–2.
 - **S4.6:** good teams do not separate enough. In 2,610 S4.4 games (every pair of teams, three times on each home court), the top five beat the bottom five 77% of the time, by 11.3 points on average. In 2023-24 to 2025-26 it was 86% to 96%, by about 16. The cause has not been traced. Fix it through the players, never with a score-based or team-strength bonus.
@@ -98,14 +98,16 @@ Notes for later phases:
 | Too many shots still come with under 7 seconds left (S4.4 made them as hard as real ones, which removed only part of it) | S4.7 |
 | The set label only nudges the primary player's first decision; a post-up or cut starts with a catch in the paint | S4.5b |
 | A teammate can catch in the paint behind a beaten defender (`TOUCH_PAINT_CATCH_MULT`) in place of real cuts and rolls | S4.5b |
-| Transition keeps the old chain: no touches, no catch times, and its old double-team code | S4.5a |
 | Usage scales shooting and receiving by its raw ratio to the five on the floor, which spreads attempts too far | S4.6 |
 | Teams do not hold for the last shot of a period | S4.6 |
 | Charges stand in for illegal screens too, so drivers commit more offensive fouls than real ones do | S4.5b |
-| Fouls away from a shot include the volume of loose-ball fouls, which belong to rebounds | S4.5a |
 | A catch in the paint draws help on the same terms as a drive, in place of post-ups and rolls | S4.5b |
-| Transition keeps its own turnover and up-front foul rates; only who gets the credit changed in S4.4 | S4.5a |
-| Defenders trade men only after help; nothing makes an offense seek a switch, and no team switches more than another by choice | S4.5b (screens), S4.6 (hunting) |
+| Every rebounder starts in the paint, so a guard who runs down a long miss can still tip it in | S4.5b |
+| `type` is still the set, except on the plays that end a possession that began as a break and on putbacks; the label table covers the rest once there are screens, handoffs, post-ups and cuts | S4.5b |
+| How far behind the defense starts on a break is a chance based on where the ball was won, not on who crashed the glass and who got back | S4.6 |
+| Shots after a rebound still peak at 5 to 7 seconds (8.1 per team-game against 6.4), because everyone brings the ball up at a pace drawn evenly from one range | S4.7 |
+| `selectDefender` is called only by two test scripts | S4.6 |
+| Defenders trade men only after help or while getting back on a break; nothing makes an offense seek a switch, and no team switches more than another by choice | S4.5b (screens), S4.6 (hunting) |
 
 **Assist rule.** Credit the last passer when the shooter releases within **2.5 seconds** of the catch, with no separate dribble limit. In the 2015-16 data, on makes where a pass to the shooter was detected, this leaves out 6.6% of assisted makes and includes 11.4% of unassisted ones, and the two errors cancel (63.7% credited against 63.8%). About one credit in ten goes to a wrong passer or an unassisted make. That balance is not proven for makes with no detected pass, so the existing assist target judges the total. Do not retune the cutoff to hit it.
 
@@ -141,7 +143,7 @@ The profile is expected to fail on the branch from S4.3 to S4.6. Misses are repo
 | Fouls and shot attempts pull against each other (the S3.c1 conflict) | Decide contact during the action, then tune fouls, attempts and pace together |
 | Spacing counted twice | Remove each old bonus in the change that replaces it |
 | Fatigue inflates, because the loop adds a flat amount per event today | Accumulate per possession, not per event, from S4.2 |
-| Season sims slow down | Budget of 50 ms per game, raised from 10 by the maintainer on 2026-12-29 because full seasons are only simulated for testing (about 1.5 ms on 2026-12-24, 8.6 ms after S4.3). Checked every phase |
+| Season sims slow down | No limit while the engine is being built (maintainer decision, 2026-12-30; it was 50 ms per game, and 10 before that). Every phase still reports its time per game, so a slowdown caused by a mistake is noticed. A speed pass comes after S4.6 and before S4.7, which simulates full seasons many times. It aims for under 50 ms and must leave every game byte-identical |
 | The branch drifts from `main` | No other engine work until cutover |
 
 ## Stop and surface

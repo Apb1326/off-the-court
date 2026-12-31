@@ -1,6 +1,5 @@
 import { Player } from '@/models/player';
 import { DefensiveSystem } from '@/models/team';
-import { SeededRNG } from '@/lib/rng';
 import { getEffectiveRating } from './fatigue';
 import { TOUCH_DOUBLE_USAGE_FROM, TOUCH_DOUBLE_USAGE_FULL } from './constants';
 
@@ -57,34 +56,10 @@ export function defensivePressure(system: DefensiveSystem): DefensivePressure {
 }
 
 /**
- * Decide whether to send a second defender at the ball. Triggered when the
- * primary option is an elite scorer and the defense plays help-aggressive.
- * A double-team lowers the star's shot quality and raises his turnover risk,
- * but leaves a teammate open — the caller routes the possession into a real
- * kick-out/pass in the ball-movement chain (possession.ts), weighted toward
- * the open player via openManWeight.
- */
-export function shouldDoubleTeam(
-  primary: Player,
-  system: DefensiveSystem,
-  rng: SeededRNG,
-): boolean {
-  const scoring = Math.max(
-    primary.ratings.interiorScoring,
-    primary.ratings.midrangeShooting,
-    primary.ratings.outsideShooting,
-  );
-  if (scoring < system.doubleTeamThreshold) return false;
-  // Aggression + how far above threshold drive the chance.
-  const over = (scoring - system.doubleTeamThreshold) / 20;
-  const chance = Math.min(0.6, system.helpDefenseAggression * (0.3 + over));
-  return rng.nextBool(chance);
-}
-
-/**
- * Chance the defense doubles this player in the half court. The same read as
- * shouldDoubleTeam, without the roll, and only for players the offense runs
- * through: a low-usage specialist is no reason to leave someone open.
+ * Chance the defense doubles this player in the half court: a scorer over the
+ * team's threshold, more often the further over and the more it likes to help,
+ * and only one the offense runs through. A low-usage specialist is no reason to
+ * leave someone open.
  * `usageShare` is their usage over the average of the five on the floor.
  */
 export function doubleTeamChance(primary: Player, system: DefensiveSystem, usageShare: number): number {

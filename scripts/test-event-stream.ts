@@ -1,5 +1,5 @@
 /**
- * Event stream contract (S4.2, extended in S4.4). A possession may hold many events, so this
+ * Event stream contract (S4.2, extended in S4.4 and S4.5a). A possession may hold many events, so this
  * checks that the stream is ordered, connected and complete, and that every
  * box-score line can be rebuilt from it by an independent count.
  *
@@ -35,8 +35,10 @@ const RULES = [
   'same seed gives an identical stream',
   'an offensive foul is a turnover and a foul on the same player, and no other turnover carries a foul',
   'help and off-ball fields name the right side of the ball and appear only where they mean something',
+  'every missed field goal has a rebound, a free-throw trip has one only if its last shot can have missed, and nothing else does',
+  'a loose-ball foul follows the team rebound it gave, on the same clock, for the side that has the ball',
 ] as const;
-type Rule = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13;
+type Rule = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15;
 
 const violations = new Map<Rule, { count: number; first: string }>();
 function check(rule: Rule, ok: boolean, detail: () => unknown): void {
@@ -136,7 +138,25 @@ function checkStream(events: PlayByPlayEvent[], teamOf: Map<string, string>, sho
     check(13, offense(e.primaryPlayerId) && (e.helpPlayerId === undefined || !offense(e.helpPlayerId))
       && (e.openPlayerId === undefined || (offense(e.openPlayerId) && e.helpPlayerId !== undefined))
       && (!e.doubleTeam || e.openPlayerId !== undefined) && (!e.offBall || e.outcome === 'foul')
-      && (e.contest !== undefined) === (e.shotZone !== undefined && e.ballLocation !== undefined), at);
+      && (e.contest !== undefined) === (e.shotZone !== undefined)
+      && (e.ballLocation !== undefined || e.looseBall === true || e.description.startsWith('Intentional')), at);
+
+    // Which free throw missed is not on the event: none made means the last one did, all made means it did not.
+    const line = e.freeThrowsAttempted;
+    const canRebound = e.outcome === 'missed_shot' || (line !== undefined && e.freeThrowsMade! < line && e.gameClock > 0);
+    const mustRebound = e.outcome === 'missed_shot' || (line !== undefined && e.freeThrowsMade === 0 && e.gameClock > 0);
+    check(14, (e.reboundType === undefined || canRebound) && (e.reboundType !== undefined || !mustRebound)
+      && (e.reboundPlayerId === undefined || (e.reboundType === 'offensive') === offense(e.reboundPlayerId))
+      && (e.reboundType === undefined || (line !== undefined) !== (e.outcome === 'missed_shot')), at);
+    // A miss keeps the ball exactly when the offense rebounds it; so do free throws.
+    const next = events[i + 1] as PlayByPlayEvent | undefined;
+    if (next && next.quarter === e.quarter && (e.reboundType !== undefined || line !== undefined)) {
+      check(14, (next.possessionNumber === e.possessionNumber) === (e.reboundType === 'offensive'), () => ({ where, e, next }));
+    }
+    if (e.looseBall) {
+      check(15, e.outcome === 'foul' && e.miscPlay === true && prev !== undefined && prev.reboundType !== undefined && prev.reboundPlayerId === undefined
+        && !prev.blockPlayerId && prev.quarter === e.quarter && prev.gameClock === e.gameClock && same === (prev.reboundType === 'offensive'), at);
+    }
 
     if (e.outcome === 'pass') {
       check(4, e.receiverPlayerId !== undefined && e.receiverPlayerId !== e.primaryPlayerId
@@ -153,9 +173,7 @@ function checkStream(events: PlayByPlayEvent[], teamOf: Map<string, string>, sho
       return;
     }
 
-    // Transition has no catch times yet, so any last pass counts there (until S4.5).
-    const inWindow = caught !== undefined
-      && (e.type === 'transition' || caught.gameClock - e.gameClock <= ASSIST_WINDOW_SECONDS + 1e-6);
+    const inWindow = caught !== undefined && caught.gameClock - e.gameClock <= ASSIST_WINDOW_SECONDS + 1e-6;
     check(6, e.assistPlayerId === (e.shotMade && inWindow ? caught!.primaryPlayerId : undefined), at);
 
     // Every resolved shot carries a zone, including a fouled miss.
@@ -178,7 +196,7 @@ async function main(): Promise<void> {
   const teamOf = new Map(players.map((p) => [p.id, p.teamId as string]));
   const nameOf = new Map(players.map((p) => [p.id, `${p.firstName} ${p.lastName}`]));
 
-  let games = 0, exitGames = 0, repeats = 0, events = 0, passes = 0, stolenPasses = 0, strips = 0;
+  let games = 0, exitGames = 0, repeats = 0, events = 0, passes = 0, stolenPasses = 0, strips = 0, freeThrowRebounds = 0, looseBalls = 0;
   const droppedLines: string[] = [];
 
   for (const seed of SEEDS) {
@@ -241,12 +259,14 @@ async function main(): Promise<void> {
       passes += stream.filter((e) => e.outcome === 'pass').length;
       stolenPasses += stream.filter((e) => e.stealCause === 'bad_pass').length;
       strips += stream.filter((e) => e.stealCause === 'lost_ball').length;
+      freeThrowRebounds += stream.filter((e) => e.freeThrowsAttempted && e.reboundType).length;
+      looseBalls += stream.filter((e) => e.looseBall).length;
     }
   }
 
   console.log(`${games} games (${exitGames} with forced exits, ${repeats} replayed)`);
   console.log(`Per game: ${(events / games).toFixed(1)} events, ${(passes / games).toFixed(1)} completed passes`);
-  console.log(`Per team-game: ${(stolenPasses / games / 2).toFixed(2)} stolen passes, ${(strips / games / 2).toFixed(2)} strips\n`);
+  console.log(`Per team-game: ${(stolenPasses / games / 2).toFixed(2)} stolen passes, ${(strips / games / 2).toFixed(2)} strips, ${(freeThrowRebounds / games / 2).toFixed(2)} rebounds of free throws, ${(looseBalls / games / 2).toFixed(2)} loose-ball fouls\n`);
   RULES.forEach((label, i) => {
     const v = violations.get((i + 1) as Rule);
     console.log(`${v ? 'FAIL' : '  ok'}  ${label}${v ? ` — ${v.count} violations, first: ${v.first}` : ''}`);
@@ -258,7 +278,7 @@ async function main(): Promise<void> {
   if (tooManyDropped) console.log(`FAIL  more than ${MAX_DROPPED_LINES} dropped lines, too many for the known bug`);
 
   // A run that exercised nothing would pass every rule above.
-  const exercised = passes > 0 && stolenPasses > 0 && strips > 0 && games === GAMES_PER_SEED * SEEDS.length;
+  const exercised = passes > 0 && stolenPasses > 0 && strips > 0 && freeThrowRebounds > 0 && looseBalls > 0 && games === GAMES_PER_SEED * SEEDS.length;
   if (!exercised) console.log('FAIL  the sample is too small to exercise every rule');
   const passed = violations.size === 0 && exercised && !tooManyDropped;
   console.log(passed ? '\nEVENT STREAM PASSED' : '\nEVENT STREAM FAILED');

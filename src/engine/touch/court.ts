@@ -2,14 +2,15 @@ import { Player } from '@/models/player';
 import { DefensiveSystem } from '@/models/team';
 import { Advantage, BallLocation, PlayByPlayEvent, PlayType, ShotZone } from '@/models/game';
 import {
-  BASE_OFFENSIVE_REBOUND_RATE, SHOT_CLOCK_PRESSURE_THRESHOLD, SHOT_CLOCK_RUSH_PENALTY, SPACING_ADVANTAGE_COEF,
+  OFFENSE_KEEPS_BALL_SHOT_CLOCK, SHOT_CLOCK_PRESSURE_THRESHOLD, SHOT_CLOCK_RUSH_PENALTY, SPACING_ADVANTAGE_COEF,
   SPACING_ADVANTAGE_MAX, SPACING_ADVANTAGE_MIN, SPACING_OPENNESS_COEF,
-  TOUCH_CONTINUE_VALUE,
+  TOUCH_BREAK_FADE_SECONDS, TOUCH_BRING_UP_FOCUS, TOUCH_BRING_UP_POSITION, TOUCH_CONTINUE_VALUE, TOUCH_LATE_SECONDS, TOUCH_PUTBACK_FOUL_MULT, TOUCH_SCRAMBLE_SECONDS,
 } from '../constants';
 import { DefensivePressure } from '../defense';
 import { getEffectiveRating } from '../fatigue';
-import { GameState } from '../game-state';
+import { Coverage, GameState } from '../game-state';
 import { explainShotZoneSelection } from '../play-types';
+import { Boards, Spots, missKind } from '../rebound';
 import { ShotContext, expectedShotPoints } from '../shot';
 import { computeSpacing } from '../spacing';
 import { GameContext, threePointBias } from '../tactics';
@@ -30,8 +31,23 @@ export interface TouchInput {
   offMomentum: number;
   coastMod: number;
   defensiveSystem: DefensiveSystem;
+  /** The possession starts as a fast break. */
+  isBreak: boolean;
   /** The next foul on the defense sends the fouled player to the line. */
   inPenalty: boolean;
+}
+
+/** A fast break still on: the defense is not set. */
+export interface Run {
+  /** Game clock when the ball was won, and now. */
+  from: number;
+  now: number;
+  /** How far behind the defense started. Goes to none once it stops the ball. */
+  lead: Advantage;
+  /** Still a long way to go. */
+  far: boolean;
+  /** Nobody has acted yet. */
+  fresh: boolean;
 }
 
 /** The ball and the player who has it. */
@@ -54,6 +70,15 @@ export interface Ball {
   holds: number;
   /** A second defender is on this player, and someone is open because of it. */
   help?: Help;
+  /**
+   * Set on the first decision after an offensive rebound: the defense has
+   * collapsed to the rim. Holds the teammates whose own defender went there.
+   */
+  scramble?: ReadonlySet<string>;
+  /** Set while a fast break is on. */
+  run?: Run;
+  /** When in this touch the last drive began, in seconds held. */
+  droveAt?: number;
   /** Still open from the help before the last pass: the extra pass finds them. */
   openId?: string;
 }
@@ -64,6 +89,8 @@ export interface ShotLook {
   action: PlayType;
   style: NonNullable<PlayByPlayEvent['shotStyle']>;
   zones: readonly ShotZone[];
+  /** Comes off the dribble rather than off a catch. */
+  offDribble: boolean;
 }
 
 export const CATCH_ZONES: readonly ShotZone[] = ['corner_three', 'above_break_three', 'deep_three', 'long_midrange', 'short_midrange'];
@@ -72,23 +99,32 @@ export const PAINT_ZONES: readonly ShotZone[] = ['rim', 'short_midrange'];
 
 /** Every look there is. Fixed objects, so what a shot is worth can be cached by index. */
 export const LOOKS = {
-  catch: { index: 0, action: 'spot_up', style: 'jumper', zones: CATCH_ZONES },
-  dribble: { index: 1, action: 'isolation', style: 'jumper', zones: DRIBBLE_ZONES },
-  dribbleOffScreen: { index: 2, action: 'pick_and_roll', style: 'jumper', zones: DRIBBLE_ZONES },
-  drive: { index: 3, action: 'isolation', style: 'paint', zones: PAINT_ZONES },
-  driveOffScreen: { index: 4, action: 'pick_and_roll', style: 'paint', zones: PAINT_ZONES },
-  paintCatch: { index: 5, action: 'cut', style: 'paint', zones: PAINT_ZONES },
-  postUp: { index: 6, action: 'post_up', style: 'paint', zones: PAINT_ZONES },
+  catch: { index: 0, action: 'spot_up', style: 'jumper', zones: CATCH_ZONES, offDribble: false },
+  dribble: { index: 1, action: 'isolation', style: 'jumper', zones: DRIBBLE_ZONES, offDribble: true },
+  dribbleOffScreen: { index: 2, action: 'pick_and_roll', style: 'jumper', zones: DRIBBLE_ZONES, offDribble: true },
+  drive: { index: 3, action: 'isolation', style: 'paint', zones: PAINT_ZONES, offDribble: true },
+  driveOffScreen: { index: 4, action: 'pick_and_roll', style: 'paint', zones: PAINT_ZONES, offDribble: true },
+  paintCatch: { index: 5, action: 'cut', style: 'paint', zones: PAINT_ZONES, offDribble: false },
+  postUp: { index: 6, action: 'post_up', style: 'paint', zones: PAINT_ZONES, offDribble: false },
+  /** Straight back up after an offensive rebound. */
+  putback: { index: 7, action: 'putback', style: 'paint', zones: PAINT_ZONES, offDribble: false },
+  // On the run.
+  breakCatch: { index: 8, action: 'transition', style: 'jumper', zones: CATCH_ZONES, offDribble: false },
+  breakPullUp: { index: 9, action: 'transition', style: 'jumper', zones: DRIBBLE_ZONES, offDribble: true },
+  breakDrive: { index: 10, action: 'transition', style: 'paint', zones: PAINT_ZONES, offDribble: true },
+  breakLayup: { index: 11, action: 'transition', style: 'paint', zones: PAINT_ZONES, offDribble: false },
 } as const satisfies Record<string, ShotLook>;
 
-/** Looks that come off the dribble rather than off a catch. */
-const DRIBBLE_ACTIONS: readonly PlayType[] = ['isolation', 'pick_and_roll'];
-
 /** The set label stays on events; only the look's action reaches the shot math. */
-export function shotLook(set: PlayType, isPrimary: boolean, ball: Pick<Ball, 'location' | 'drove' | 'dribbles'>): ShotLook {
+export function shotLook(set: PlayType, isPrimary: boolean, ball: Pick<Ball, 'location' | 'drove' | 'dribbles' | 'run'> & { source?: Ball['source'] }): ShotLook {
+  if (ball.run) {
+    if (ball.location === 'paint') return ball.drove ? LOOKS.breakDrive : LOOKS.breakLayup;
+    return ball.dribbles === 0 ? LOOKS.breakCatch : LOOKS.breakPullUp;
+  }
   const offScreen = set === 'pick_and_roll';
   if (ball.location === 'paint') {
     if (ball.drove) return offScreen ? LOOKS.driveOffScreen : LOOKS.drive;
+    if (ball.source === 'rebound') return LOOKS.drive; // gathered it first, so on their own from there
     return set === 'post_up' && isPrimary ? LOOKS.postUp : LOOKS.paintCatch;
   }
   if (ball.dribbles === 0) return LOOKS.catch;
@@ -99,16 +135,31 @@ export function lowerAdvantage(a: Advantage): Advantage {
   return a === 'beaten' ? 'half' : 'none';
 }
 
+const ADVANTAGE_INDEX: Record<Advantage, number> = { none: 0, half: 1, beaten: 2 };
+export const betterAdvantage = (a: Advantage, b: Advantage): Advantage => (ADVANTAGE_INDEX[a] >= ADVANTAGE_INDEX[b] ? a : b);
+
+/** What is left of the head start on a break. It fades with the clock alone, so handlers can count on it. */
+export function runAdvantage(run: Run, gameClock: number): Advantage {
+  let left = run.lead;
+  for (let t = Math.round((run.from - gameClock) * 10) / 10; t >= TOUCH_BREAK_FADE_SECONDS && left !== 'none'; t -= TOUCH_BREAK_FADE_SECONDS) left = lowerAdvantage(left);
+  return left;
+}
+
 /**
  * The advantage a teammate gets with the ball. The player left open by help gets
  * all of it. Anyone else catches it a level lower, because their own defender
  * never left.
  */
-export function advantageAfterPass(ball: Pick<Ball, 'advantage' | 'help' | 'openId'>, receiver: Player): Advantage {
+export function advantageAfterPass(ball: Pick<Ball, 'advantage' | 'help' | 'openId' | 'scramble'>, receiver: Player): Advantage {
+  if (ball.scramble) return ball.scramble.has(receiver.id) ? 'beaten' : 'half';
   if (ball.help?.left.id === receiver.id) return 'beaten';
   if (ball.help?.kind === 'double' || ball.openId === receiver.id) return 'half';
   return lowerAdvantage(ball.advantage);
 }
+
+/** Whose job it is to bring the ball up: guards who can handle it. */
+export const bringUpWeight = (p: Player) =>
+  TOUCH_BRING_UP_POSITION[p.position] * (p.ratings.ballHandling * p.ratings.passing) ** TOUCH_BRING_UP_FOCUS;
 
 /** Points expected from playing on with `seconds` left. */
 export function continueValue(seconds: number): number {
@@ -118,12 +169,13 @@ export function continueValue(seconds: number): number {
   return TOUCH_CONTINUE_VALUE[low] + (TOUCH_CONTINUE_VALUE[high] - TOUCH_CONTINUE_VALUE[low]) * (t - low);
 }
 
+/** A typical shot clock in each late stage, since a shot's worth is kept by stage and not by the exact second. */
+const CLOCK_AFTER_BLOCK = [OFFENSE_KEEPS_BALL_SHOT_CLOCK, (TOUCH_LATE_SECONDS + SHOT_CLOCK_PRESSURE_THRESHOLD) / 2, SHOT_CLOCK_PRESSURE_THRESHOLD / 2] as const;
+
 export interface ZoneOdds {
   zones: ShotZone[];
   weights: number[];
 }
-
-const ADVANTAGE_INDEX: Record<Advantage, number> = { none: 0, half: 1, beaten: 2 };
 
 /** How a shot would be taken and who would be there. Without a helper it is the shooter's own defender. */
 export interface Shot {
@@ -140,7 +192,7 @@ interface Seat {
   defender: Player;
   spacing: number;
   zones: (ZoneOdds | undefined)[]; // by look
-  values: (number | undefined)[];  // by everything in Shot, a fixed 882 slots; cleared when the defender changes
+  values: Map<number, number>;     // by everything in Shot; cleared when the defender changes
   helpers?: Helper[];
 }
 
@@ -151,23 +203,25 @@ interface Seat {
  */
 export class Court {
   readonly threeBias: number;
+  readonly boards: Boards;
   private readonly meanUsage: number;
   private readonly seats: Map<string, Seat>;
 
   constructor(
     private readonly state: GameState,
     readonly input: TouchInput,
-    /** Who guards whom, shared with GameState.coverage so a switch outlives this call. */
-    private readonly coverage: Map<string, string>,
+    /** Shared with GameState, so a switch outlives this call. */
+    private readonly coverage: Coverage,
   ) {
     const { offPlayers, defPlayers } = input;
     this.threeBias = threePointBias(input.ctx);
+    this.boards = new Boards(offPlayers, defPlayers, state.fatigue, coverage.men);
     this.meanUsage = offPlayers.reduce((s, p) => s + p.tendencies.usageRate, 0) / offPlayers.length;
     this.seats = new Map(offPlayers.map((p) => [p.id, {
-      defender: defPlayers.find((d) => d.id === coverage.get(p.id))!,
+      defender: defPlayers.find((d) => d.id === coverage.men.get(p.id))!,
       spacing: computeSpacing(offPlayers.filter((o) => o.id !== p.id)),
       zones: [],
-      values: [],
+      values: new Map(),
     }]));
   }
 
@@ -177,13 +231,54 @@ export class Court {
 
   /** Two defenders trade men. The only way a matchup changes during a possession. */
   switchMen(a: Player, b: Player): void {
-    switchMen(this.coverage, a, b);
+    switchMen(this.coverage.men, a, b);
     for (const p of [a, b]) {
       const seat = this.seats.get(p.id)!;
-      seat.defender = this.input.defPlayers.find((d) => d.id === this.coverage.get(p.id))!;
-      seat.values = [];
+      seat.defender = this.input.defPlayers.find((d) => d.id === this.coverage.men.get(p.id))!;
+      seat.values.clear();
     }
     for (const seat of this.seats.values()) seat.helpers = undefined;
+  }
+
+  /** Someone is in the paint: the player with the ball, or a defender who came over. */
+  goesInside(p: Player, gameClock: number): void {
+    this.coverage.inside.set(p.id, gameClock);
+  }
+
+  /** A defender leaves their man, until they recover or trade. */
+  leavesMan(d: Player, gameClock: number): void {
+    this.coverage.helped.set(d.id, gameClock);
+  }
+
+  backOnMan(d: Player): void {
+    this.coverage.helped.delete(d.id);
+  }
+
+  /** Where the play has left people, for a rebound now. */
+  spots(gameClock: number): Spots {
+    const recent = (seen: Map<string, number>) => new Set([...seen].filter(([, at]) => at - gameClock <= TOUCH_SCRAMBLE_SECONDS).map(([id]) => id));
+    return { inside: recent(this.coverage.inside), offTheirMan: recent(this.coverage.helped) };
+  }
+
+  /** Teammates of the rebounder whose defenders have been drawn to the rim. */
+  scramble(gameClock: number): ReadonlySet<string> {
+    const { inside, offTheirMan } = this.spots(gameClock);
+    return new Set(this.input.offPlayers.map((p) => p.id).filter((id) => {
+      const guard = this.coverage.men.get(id)!;
+      return inside.has(guard) || offTheirMan.has(guard);
+    }));
+  }
+
+  /** The same for a shot not taken yet: only what the shot itself says, so its worth can be kept. */
+  private plannedSpots(p: Player, shot: Shot): Spots {
+    const inside = new Set<string>();
+    const offTheirMan = new Set<string>();
+    if (shot.look.style === 'paint') inside.add(p.id);
+    if (shot.help) {
+      offTheirMan.add(shot.help.defender.id);
+      if (shot.help.kind === 'help') inside.add(shot.help.defender.id);
+    }
+    return { inside, offTheirMan };
   }
 
   /** Who could step in against this player. */
@@ -203,6 +298,11 @@ export class Court {
 
   rating(p: Player, key: keyof Player['ratings']): number {
     return getEffectiveRating(p.ratings[key], this.fatigue(p));
+  }
+
+  /** How suited this player is to bring the ball up, against the best of the five: 1 for the best. */
+  bringUpFit(p: Player): number {
+    return bringUpWeight(p) / Math.max(...this.input.offPlayers.map(bringUpWeight));
   }
 
   /** Usage against the five on the floor, so five stars push each other down. */
@@ -243,18 +343,19 @@ export class Court {
     return shot.help?.kind === 'help' ? shot.help.defender : this.defenderOf(p);
   }
 
-  shotContext(p: Player, shot: Shot): ShotContext {
+  shotContext(p: Player, shot: Shot): ShotContext & Required<Pick<ShotContext, 'contestOdds'>> {
     const { pressure, offMomentum, coastMod } = this.input;
     const spacing = this.spacing(p);
     const defender = this.contester(p, shot);
-    const how: Contester = shot.help === undefined ? 'own' : shot.help.kind === 'help' ? 'helper' : 'doubled';
+    const crowd = shot.look.action === 'putback';
+    const how: Contester = crowd ? 'crowd' : shot.help === undefined ? 'own' : shot.help.kind === 'help' ? 'helper' : 'doubled';
     const pressureBonus = pressure.contestBonus - SPACING_OPENNESS_COEF * spacing;
     return {
       pressureBonus,
-      foulMult: pressure.foulMult,
+      foulMult: pressure.foulMult * (crowd ? TOUCH_PUTBACK_FOUL_MULT : 1),
       momentum: offMomentum,
       contestOdds: contestOdds({
-        offDribble: DRIBBLE_ACTIONS.includes(shot.look.action),
+        offDribble: shot.look.offDribble,
         advantage: shot.advantage,
         // A look handed over by a pass is only clean on a spaced floor.
         spacingFactor: shot.passed
@@ -275,7 +376,9 @@ export class Court {
     // 0 for their own defender, 1-5 for a helper by lineup place, 6 for a double.
     const who = shot.help === undefined ? 0 : shot.help.kind === 'double' ? 6 : 1 + this.input.defPlayers.indexOf(shot.help.defender);
     const key = (((shot.look.index * 3 + ADVANTAGE_INDEX[shot.advantage]) * 2 + (shot.passed ? 1 : 0)) * 3 + lateStage(shot.shotClock)) * 7 + who;
-    return seat.values[key] ??= this.workOutShot(p, shot);
+    let value = seat.values.get(key);
+    if (value === undefined) seat.values.set(key, value = this.workOutShot(p, shot));
+    return value;
   }
 
   private workOutShot(p: Player, shot: Shot): number {
@@ -284,13 +387,17 @@ export class Court {
     const defender = this.contester(p, shot);
     const fatigue = this.fatigue(p);
     const defenderFatigue = this.fatigue(defender);
-    const secondChance = BASE_OFFENSIVE_REBOUND_RATE * continueValue(14);
+    // The real odds of keeping the ball. Off the rim it comes with a new clock; after a block the old one runs on.
+    const spots = this.plannedSpots(p, shot);
+    const blocked = this.boards.offenseShare('blocked', spots) * continueValue(CLOCK_AFTER_BLOCK[lateStage(shot.shotClock)]);
+    const newClock = continueValue(OFFENSE_KEEPS_BALL_SHOT_CLOCK);
     let total = 0;
     let value = 0;
     for (let i = 0; i < zones.length; i++) {
       total += weights[i];
       value += weights[i] * expectedShotPoints(
-        p, fatigue, defender, defenderFatigue, zones[i], shot.look.action, this.form(p), context, secondChance);
+        p, fatigue, defender, defenderFatigue, zones[i], shot.look.action, this.form(p), context,
+        { miss: this.boards.offenseShare(missKind(zones[i], false), spots) * newClock, block: blocked });
     }
     return value / total;
   }

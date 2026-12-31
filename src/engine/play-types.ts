@@ -11,6 +11,7 @@ import {
   VERSATILITY_HUNT_COEF,
   PRIMARY_PLAYER_MIN_WEIGHT,
   TRANSITION_ELIGIBLE_RATE,
+  TRANSITION_FREE_THROW_SHARE,
   PLAY_TYPE_SELECTOR_MIN_WEIGHT,
   PLAY_TYPE_SYSTEM_MODIFIER_STRENGTH,
   PLAY_TYPE_POSITION_MODIFIER_STRENGTH,
@@ -201,13 +202,11 @@ export interface ShotZoneContext {
 }
 
 /**
- * Cumulative per-zone weight stages behind selectShotZone (a read-only
+ * Cumulative per-zone weight stages behind a shot's location (a read-only
  * decomposition seam; the S2c2-R diagnostic that consumed it was retired at
  * S2d, but the attribution stages remain the documented way to instrument
  * zone selection).
- * `final` is the authoritative vector selectShotZone consumes — it is computed
- * with the exact expression shapes the selector always used, so extracting it
- * here changes no simulated outcome. The intermediate stages recompute the
+ * `final` is the authoritative vector the touch loop draws from. The intermediate stages recompute the
  * same math cumulatively for attribution; ulp-level float reassociation
  * against `final` is irrelevant to the aggregate shares they exist to report.
  */
@@ -223,7 +222,7 @@ export interface ShotZoneWeightStages {
   dampener: number[];
   /** s4 — s3 ± additive spacing terms. */
   spacing: number[];
-  /** s5 — max(0.01, s4): the weights selectShotZone actually consumes. */
+  /** s5 — max(0.01, s4): the weights the touch loop actually draws from. */
   final: number[];
 }
 
@@ -297,16 +296,6 @@ export function explainShotZoneSelection(
     final.push(Math.max(0.01, w));
   }
   return { zones, table, tendency, ability, dampener, spacing: spaced, final };
-}
-
-export function selectShotZone(
-  shooter: Player,
-  playType: PlayType,
-  rng: SeededRNG,
-  ctx: ShotZoneContext = {},
-): ShotZone {
-  const { zones, final } = explainShotZoneSelection(shooter, playType, ctx);
-  return rng.weightedChoice(zones, final);
 }
 
 /**
@@ -489,12 +478,14 @@ export function checkTransitionOpportunity(
   offensivePlayers: Player[],
   previousPossessionWasTurnover: boolean,
   previousPossessionWasLongRebound: boolean,
+  previousPossessionWasFreeThrowRebound: boolean,
   rng: SeededRNG,
 ): boolean {
-  if (!previousPossessionWasTurnover && !previousPossessionWasLongRebound) {
+  if (!previousPossessionWasTurnover && !previousPossessionWasLongRebound && !previousPossessionWasFreeThrowRebound) {
     return false;
   }
-  return rng.nextBool(getTransitionOpportunityChance(offensivePlayers));
+  return rng.nextBool(getTransitionOpportunityChance(offensivePlayers)
+    * (previousPossessionWasFreeThrowRebound ? TRANSITION_FREE_THROW_SHARE : 1));
 }
 
 export function getTransitionOpportunityChance(offensivePlayers: Player[]): number {
