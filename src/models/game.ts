@@ -90,7 +90,15 @@ export type PossessionOutcome =
   | 'end_of_period'
   | 'pass'   // a completed pass; never ends a possession
   | 'hold'   // the handler keeps the ball while time runs; never ends a possession
-  | 'drive'; // an attack off the dribble; never ends a possession
+  | 'drive'  // an attack off the dribble; never ends a possession
+  | 'screen' // a teammate screens for the handler; never ends a possession
+  | 'post';  // backing a defender down; never ends a possession
+
+/** How the defense plays an on-ball screen: the big drops back, the two trade men, or both go to the ball. */
+export type ScreenCoverage = 'drop' | 'switch' | 'trap';
+
+/** A pass that is more than a pass: what the receiver was doing to get it. */
+export type PassKind = 'roll' | 'pop' | 'handoff' | 'off_screen' | 'cut' | 'post';
 
 export type TurnoverType =
   | 'steal'
@@ -173,8 +181,16 @@ export interface PlayByPlayEvent {
   openPlayerId?: string;
   /** Two defenders are on the ball. */
   doubleTeam?: true;
-  /** Fouls only: committed away from the ball, on primaryPlayerId. */
+  /** Away from the ball: a foul on primaryPlayerId, or an illegal screen by them. */
   offBall?: true;
+  /** Screens, and passes caught off one: who set it. */
+  screenerPlayerId?: string;
+  /** Screens, and handoffs the defense switched: how it was played. */
+  screenCoverage?: ScreenCoverage;
+  /** Passes only: a roll, pop, handoff, cut, post entry, or a catch off an off-ball screen. */
+  passKind?: PassKind;
+  /** Pick-and-roll plays only: ended by the handler or by the screener. */
+  playRole?: 'handler' | 'roll_man';
   /** Fouls only: in the scramble for the last miss. The rebound was a team rebound for this team. */
   looseBall?: true;
   /** Ends a play that belongs to no play type, so counts of play types leave it out. */

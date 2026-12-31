@@ -7,7 +7,7 @@ import { GameDiagObserver, simulateGame } from '../src/engine';
 import { ASSIST_WINDOW_SECONDS, MAX_FOULS, TOUCH_BREAK_SECONDS } from '../src/engine/constants';
 import { MissKind, Boards, USUAL_SPOTS, resolveRebound } from '../src/engine/rebound';
 import { SeededRNG } from '../src/lib/rng';
-import { PlayByPlayEvent, PlayType } from '../src/models/game';
+import { PlayByPlayEvent } from '../src/models/game';
 import { Player } from '../src/models/player';
 import { DefensiveSystem, Team } from '../src/models/team';
 import { PlayTally, beganAsBreak, endsPlay, isStep } from './play-tally';
@@ -45,7 +45,8 @@ export function sixthFouls(events: readonly PlayByPlayEvent[]): Set<number> {
 export class LiveBallChecks {
   readonly tally = new PlayTally();
   private oneOfTwo = { trips: 0, rebounds: 0 };
-  private seen = { sixth: 0, sixthLive: 0, looseByOffense: 0, looseByDefense: 0, looseLine: 0, breakAssists: 0, flowed: 0, putbacks: 0, trades: 0 };
+  private seen = { sixth: 0, sixthLive: 0, looseByOffense: 0, looseByDefense: 0, looseLine: 0, breakAssists: 0, flowed: 0, putbacks: 0, trades: 0, insideAssists: 0 };
+  private readonly labels = new Map<string, number>();
 
   constructor(
     private readonly check: Check,
@@ -195,17 +196,23 @@ export class LiveBallChecks {
     const groups = new Map<number, PlayByPlayEvent[]>();
     for (const e of events) groups.set(e.possessionNumber, [...(groups.get(e.possessionNumber) ?? []), e]);
     let before: PlayByPlayEvent | undefined; // the last event of the possession before
+    interface Touch {
+      caught: boolean;                     // it began with a pass
+      kind?: PlayByPlayEvent['passKind'];  // and what kind
+      held: number;                        // seconds held after its last step
+      drove?: number;                      // when its last drive began
+      inside: boolean;                     // that drive got to the paint and has not been backed out
+      screened: boolean;
+      posted: boolean;
+    }
+    const fresh = (e?: PlayByPlayEvent): Touch => ({ caught: e !== undefined, kind: e?.passKind, held: 0, inside: false, screened: false, posted: e?.passKind === 'post' });
     for (const group of groups.values()) {
-      const began = beganAsBreak(group);
-      let running = began;
-      let caught = false;                  // this touch began with a pass
-      let held = 0;                        // seconds held after the last step of this touch
-      let drove: number | undefined;       // when in this touch the last drive began
-      let inside = false;                  // that drive got to the paint and has not been backed out
+      let running = beganAsBreak(group);
+      let touch = fresh();
       let ballAt = 'backcourt';
       group.forEach((e, i) => {
         const prev = group[i - 1] as PlayByPlayEvent | undefined;
-        const at = () => ({ where, prev, e, running, caught, held, drove });
+        const at = () => ({ where, prev, e, running, touch });
         // Once its time is up, with the ball past half court, the break is over.
         if (running && prev && isStep(prev) && ballAt !== 'backcourt' && before!.gameClock - prev.gameClock >= TOUCH_BREAK_SECONDS - 1e-9) {
           running = false;
@@ -214,17 +221,16 @@ export class LiveBallChecks {
         if (isStep(e)) {
           // One set for a whole call. A whistle or a second chance calls for a new one, never for another break.
           check('step events carry the set', prev && isStep(prev) ? e.type === prev.type : i === 0 || e.type !== 'transition', at);
-          if (e.outcome === 'drive') {
-            drove = held;
-            inside = e.ballLocation === 'paint';
-          }
-          if (e.outcome === 'hold') inside = false;
+          if (e.outcome === 'drive') Object.assign(touch, { drove: touch.held, inside: e.ballLocation === 'paint' });
+          else touch.inside = false;
+          if (e.outcome === 'screen') touch.screened = true;
+          if (e.outcome === 'post') touch.posted = true;
           if (e.outcome === 'hold' && e.ballLocation !== 'backcourt') running = false; // stopped to wait for the others
           if (e.outcome === 'pass') {
-            [caught, held, drove, inside] = [true, 0, undefined, false];
+            touch = fresh(e);
             ballAt = e.ballLocation!;
           } else {
-            held = e.secondsHeld!;
+            touch.held = e.secondsHeld!;
             ballAt = e.ballLocation === 'backcourt' ? 'perimeter' : e.ballLocation!;
           }
           return;
@@ -232,31 +238,39 @@ export class LiveBallChecks {
         const putback = prev?.reboundType === 'offensive' && prev.reboundPlayerId === e.primaryPlayerId && e.shotZone !== undefined;
         const away = e.offBall === true || e.turnoverType === 'shot_clock_violation';
         const during = e.duringDrive === true || / bumping /.test(e.description);
-        const started = e.shotZone && !inside ? held : during ? held : drove;
-        let label: PlayType | undefined;
+        const posted = touch.posted || / in the post/.test(e.description);
+        const started = e.shotZone && !touch.inside ? touch.held : during ? touch.held : touch.drove;
+        const tried = touch.drove !== undefined || during || posted || touch.screened || touch.kind === 'handoff';
+        let label: string | undefined;
         let misc = false;
         if (e.looseBall || e.description.startsWith('Intentional')) misc = true;
         else if (running) label = 'transition';
         else if (putback) label = 'putback';
-        else if (away || (e.outcome === 'turnover' && drove === undefined && !during)) misc = true;
-        else if (!began) label = prev && isStep(prev) ? prev.type : undefined; // still the set
-        else label = caught && started !== undefined && started <= SPOT_UP + 1e-9 ? 'spot_up' : 'isolation';
+        else if (away || (e.outcome === 'turnover' && !tried)) misc = true;
+        else if (posted) label = 'post_up';
+        else if (touch.screened) label = 'pick_and_roll handler';
+        else if (touch.kind === 'roll' || touch.kind === 'pop') label = 'pick_and_roll roll_man';
+        else if (touch.kind === 'handoff' || touch.kind === 'off_screen' || touch.kind === 'cut') label = touch.kind;
+        else label = touch.caught && started !== undefined && started <= SPOT_UP + 1e-9 ? 'spot_up' : 'isolation';
         if (endsPlay(e)) {
-          check('plays are labelled by the table', (e.miscPlay === true) === misc && (label === undefined || e.type === label)
+          const given = e.playRole ? `${e.type} ${e.playRole}` : e.type;
+          check('plays are labelled by the table', (e.miscPlay === true) === misc && (misc || given === label)
             && (label === 'putback' || e.type !== 'putback'), () => ({ ...at(), expected: misc ? 'misc' : label }));
+          this.labels.set(misc ? 'misc' : label!, (this.labels.get(misc ? 'misc' : label!) ?? 0) + 1);
         }
         if (e.type === 'putback') {
           this.seen.putbacks++;
           check('a putback is shot by the rebounder, with no pass between', putback && e.assistPlayerId === undefined && e.ballLocation === 'paint', at);
         }
-        if (e.type === 'transition' && e.shotMade && prev?.outcome === 'pass') {
+        if (e.shotMade && prev?.outcome === 'pass' && (e.type === 'transition' || touch.kind)) {
           const quick = prev.gameClock - e.gameClock <= ASSIST_WINDOW_SECONDS + 1e-6;
-          check('a pass to a scorer on a break is an assist under the usual rule', e.assistPlayerId === (quick ? prev.primaryPlayerId : undefined), at);
-          if (quick) this.seen.breakAssists++;
+          check('a pass to a scorer on a break, a roll or a cut is an assist under the usual rule', e.assistPlayerId === (quick ? prev.primaryPlayerId : undefined), at);
+          if (quick && e.type === 'transition') this.seen.breakAssists++;
+          if (quick && (touch.kind === 'roll' || touch.kind === 'cut')) this.seen.insideAssists++;
         }
         // A whistle or a second chance ends a break. The ball comes back in front court, or behind it after a foul there.
         running = false;
-        [caught, held, drove, inside] = [false, 0, undefined, false];
+        touch = fresh();
         ballAt = 'perimeter';
       });
       before = group[group.length - 1];
@@ -277,6 +291,7 @@ export class LiveBallChecks {
     check('half of one-for-two trips are rebounded', trips >= MIN_TRIPS && Math.abs(rebounds / trips - 0.5) < 4 * Math.sqrt(0.25 / trips), () => this.oneOfTwo);
     report.push(`Seen: ${seen.sixth} sixth fouls (${seen.sixthLive} with a live rebound), loose-ball fouls ${seen.looseByDefense} by the defense and ${seen.looseByOffense} by the offense (${seen.looseLine} to the line), `
       + `${seen.putbacks} putbacks, ${seen.trades} trades of men getting back, ${seen.flowed} breaks that ran out of time, ${seen.breakAssists} assists on breaks`);
+    check('every label was seen', this.labels.size === 11, () => [...this.labels]);
     const needed = Object.entries(seen).filter(([key]) => key !== 'sixth' && key !== 'sixthLive');
     check('every live-ball rule had something to check', needed.every(([, n]) => n > 0), () => seen);
   }

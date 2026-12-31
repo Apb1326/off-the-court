@@ -575,6 +575,8 @@ function recordEventStats(stats: StatsAccumulator, event: PlayByPlayEvent): void
     case 'pass':
     case 'hold':
     case 'drive':
+    case 'screen':
+    case 'post':
     case 'end_of_period':
       break;
   }

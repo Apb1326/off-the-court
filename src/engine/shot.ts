@@ -4,7 +4,6 @@ import { SeededRNG } from '@/lib/rng';
 import { getEffectiveRating } from './fatigue';
 import {
   BASE_FG_PCT_BY_ZONE,
-  PLAY_TYPE_EFFICIENCY_MOD,
   SHOOTING_FOUL_RATE_ON_MAKE,
   SHOOTING_FOUL_RATE_ON_MISS,
   DRAW_FOUL_MEAN,
@@ -154,7 +153,6 @@ function makeProbability(
   defender: Player,
   defenderFatigue: number,
   zone: ShotZone,
-  playType: PlayType,
   contestLevel: ContestLevel,
   shooterForm: number,
   ctx: ShotContext,
@@ -163,7 +161,6 @@ function makeProbability(
   const shooterMod = ratingToModifier(getEffectiveRating(getShooterRating(shooter, zone), shooterFatigue));
   const defenderMod = getDefenderModifier(defender, defenderFatigue, zone);
   const fatigueMod = -0.08 * shooterFatigue;
-  const playTypeMod = PLAY_TYPE_EFFICIENCY_MOD[playType];
   // The touch loop has its own mix of levels; the shift keeps league shooting where the bases were tuned.
   const contestMod = CONTEST_MODIFIER[contestLevel] + (ctx.contestOdds ? TOUCH_CONTEST_SHIFT[familyOf(zone)] : 0);
   // Per-game "hot/cold" form: shifts a player's accuracy for the whole game.
@@ -177,7 +174,7 @@ function makeProbability(
   const effortMod = ctx.effortMod ?? 0;
 
   return Math.max(0.05, Math.min(0.95,
-    basePct + shooterMod + defenderMod + fatigueMod + playTypeMod + contestMod +
+    basePct + shooterMod + defenderMod + fatigueMod + contestMod +
     formMod + momentumMod + rushMod + effortMod
   ));
 }
@@ -217,7 +214,6 @@ export function resolveShot(
   defender: Player,
   defenderFatigue: number,
   zone: ShotZone,
-  playType: PlayType,
   rng: SeededRNG,
   shooterForm: number = 0,
   ctx: ShotContext = {},
@@ -226,7 +222,7 @@ export function resolveShot(
     ? pickLevel(ctx.contestOdds[familyOf(zone)], rng.next())
     : determineContestLevel(defender, defenderFatigue, rng, ctx.pressureBonus ?? 0);
   const finalProbability = makeProbability(
-    shooter, shooterFatigue, defender, defenderFatigue, zone, playType, contestLevel, shooterForm, ctx);
+    shooter, shooterFatigue, defender, defenderFatigue, zone, contestLevel, shooterForm, ctx);
 
   // Block check (before shot)
   if (rng.nextBool(blockProbability(shooter, defender, defenderFatigue, zone, contestLevel, ctx))) {
@@ -253,7 +249,6 @@ export function expectedShotPoints(
   defender: Player,
   defenderFatigue: number,
   zone: ShotZone,
-  playType: PlayType,
   shooterForm: number,
   ctx: ShotContext & Required<Pick<ShotContext, 'contestOdds'>>,
   secondChance: { miss: number; block: number },
@@ -265,7 +260,7 @@ export function expectedShotPoints(
   for (let i = 0; i < odds.length; i++) {
     if (odds[i] === 0) continue;
     const level = CONTEST_LEVELS[i];
-    const make = makeProbability(shooter, shooterFatigue, defender, defenderFatigue, zone, playType, level, shooterForm, ctx);
+    const make = makeProbability(shooter, shooterFatigue, defender, defenderFatigue, zone, level, shooterForm, ctx);
     const block = blockProbability(shooter, defender, defenderFatigue, zone, level, ctx);
     const foulOnMake = shootingFoulProbability(shooter, zone, true, level, ctx);
     const foulOnMiss = shootingFoulProbability(shooter, zone, false, level, ctx);

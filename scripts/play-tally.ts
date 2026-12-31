@@ -12,7 +12,7 @@ import type { PlayByPlayEvent, PlayType } from '../src/models/game';
 import { missKind } from '../src/engine/rebound';
 import type { MissKind as ReferenceKind } from './derive-touch-targets';
 
-export const isStep = (e: PlayByPlayEvent) => e.outcome === 'pass' || e.outcome === 'hold' || e.outcome === 'drive';
+export const isStep = (e: PlayByPlayEvent) => ['pass', 'hold', 'drive', 'screen', 'post'].includes(e.outcome);
 /** A shot, a shooting foul, a turnover or penalty free throws. Other fouls leave the ball with the offense. */
 export const endsPlay = (e: PlayByPlayEvent) => e.shotZone !== undefined || e.outcome === 'turnover'
   || (e.outcome === 'foul' && e.freeThrowsAttempted !== undefined);
@@ -23,9 +23,17 @@ export function beganAsBreak(possession: readonly PlayByPlayEvent[]): boolean {
 const shown = (clock: number) => (clock > 60 ? Math.ceil(clock) : clock);
 const REFERENCE_KIND: Record<string, ReferenceKind> = { rim: 'short', short: 'paint', long: 'longTwo', three: 'three', blocked: 'blocked' };
 
+export type PlayLabel = Exclude<PlayType, 'pick_and_roll'> | 'pick_and_roll' | 'pick_and_roll, roll man' | 'misc';
+/** The Synergy name of each label. */
+export const SYNERGY_NAME: Partial<Record<PlayLabel, string>> = {
+  spot_up: 'Spotup', transition: 'Transition', pick_and_roll: 'PRBallHandler', isolation: 'Isolation', cut: 'Cut',
+  'pick_and_roll, roll man': 'PRRollMan', handoff: 'Handoff', post_up: 'Postup', off_screen: 'OffScreen',
+};
+
 export class PlayTally {
   readonly counts: Record<string, number> = {};
-  readonly plays = new Map<PlayType | 'misc', { n: number; points: number; lost: number }>();
+  /** By label; a pick-and-roll by who ended it. */
+  readonly plays = new Map<PlayLabel, { n: number; points: number; lost: number }>();
 
   private add(key: string, by = 1): void {
     this.counts[key] = (this.counts[key] ?? 0) + by;
@@ -45,6 +53,8 @@ export class PlayTally {
       else possessions.set(e.possessionNumber, [e]);
 
       if (e.shotMade !== undefined) {
+        this.add('shots');
+        this.add(`shots.${e.shotZone}`);
         if (won && won.teamId === e.possessionTeamId && won.quarter === e.quarter) this.addShotAfter(won, e);
         won = undefined;
       }
@@ -63,7 +73,10 @@ export class PlayTally {
       // The next team's possession starts with the thief or the rebounder.
       if (won && won.teamId === '') won.teamId = this.opponent(events, e.possessionTeamId);
     }
-    for (const possession of possessions.values()) this.addPossession(possession);
+    for (const possession of possessions.values()) {
+      this.addPossession(possession);
+      this.addActions(possession);
+    }
   }
 
   private opponent(events: readonly PlayByPlayEvent[], teamId: string): string {
@@ -114,7 +127,7 @@ export class PlayTally {
     for (const e of events) {
       if (e.outcome === 'pass') this.add(`${where}.passes`);
       if (!endsPlay(e)) continue;
-      const label = e.miscPlay ? 'misc' : e.type;
+      const label: PlayLabel = e.miscPlay ? 'misc' : e.playRole === 'roll_man' ? 'pick_and_roll, roll man' : e.type;
       const play = this.plays.get(label) ?? { n: 0, points: 0, lost: 0 };
       play.n++;
       play.points += e.points ?? 0;
@@ -126,6 +139,40 @@ export class PlayTally {
         if (e.shotMade !== undefined) this.add('break.fga');
       }
     }
+  }
+
+  /** Screens, post touches, paint touches and screen assists. */
+  private addActions(events: readonly PlayByPlayEvent[]): void {
+    let posted = false;    // this touch is a post touch
+    let screened = false;  // the last step was a screen, a drive off one, or a catch off one
+    let previous: PlayByPlayEvent | undefined;
+    events.forEach((e, i) => {
+      if (e.outcome === 'screen') {
+        this.add('screens');
+        this.add(`screens.${e.screenCoverage}`);
+        if (events.slice(i + 1).some((x) => x.helpPlayerId && !x.doubleTeam && e.gameClock - x.gameClock <= 3)) this.add('screens.helped');
+      }
+      if (e.outcome === 'post' && !posted) {
+        posted = true;
+        this.add('postTouches');
+      }
+      // A rebounder who gathers it has a touch in the paint. One who goes straight back up does not: the league's 12.5
+      // shots off paint touches leave no room for putbacks beside cuts and rolls.
+      if (previous?.reboundType === 'offensive' && previous.reboundPlayerId && e.type !== 'putback') this.add('paintTouches');
+      if (e.shotMade && screened) this.add('screenAssists');
+      if (!isStep(e) || e.outcome === 'pass') {
+        const how = e.outcome === 'pass' ? 'Passes' : e.outcome === 'turnover' ? 'Tov' : e.shotMade === undefined ? 'Fouls' : 'Fga';
+        if (posted) this.add(`postTouch${how}`);
+      }
+      if (e.outcome === 'pass') {
+        posted = e.passKind === 'post';
+        if (posted) this.add('postTouches');
+        else if (e.ballLocation === 'paint') this.add('paintTouches');
+        if (e.passKind) this.add(`caught.${e.passKind}`);
+      } else if (!isStep(e)) posted = false;
+      screened = e.outcome === 'screen' || (e.outcome === 'drive' && screened) || (e.outcome === 'pass' && (e.passKind === 'off_screen' || e.passKind === 'handoff'));
+      previous = e;
+    });
   }
 
   /** Plays with a type, as the Synergy shares count them: no miscellaneous plays and no putbacks. */

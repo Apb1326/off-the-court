@@ -24,7 +24,7 @@ import {
   TOUCH_SEASONS,
   toleranceFor,
 } from './derive-touch-targets';
-import { PlayTally } from './play-tally';
+import { PlayTally, SYNERGY_NAME } from './play-tally';
 import { BAND_OF, CONTINUE_BUCKETS, EMITTED, MAX_PASSES, MAX_TOUCH, TouchTally } from './touch-tally';
 import { loadActivationContext, printActivationContextBanner } from './s2d-activation-context';
 
@@ -74,10 +74,31 @@ const LIVE_BALL_GATE: [key: string, label: string, reference: string, low: numbe
   ['breakShare', 'Transition, share of plays, %', '19.7', 17, 22],
   ['touches', 'Front-court touches, whole game', '212.12', 200, 224],
 ];
+/** S4.5b planning checks (docs/prompts/S4_5B_HALF_COURT_PLAYS_PROMPT.md, Part E), fixed before tuning. */
+const PLAYS_GATE: [key: string, label: string, reference: string, low: number, high: number][] = [
+  ['spotUp', 'Share of plays, %: spot-up', '25.6', 22, 29],
+  ['isolation', '  isolation', '8.2', 6, 10.5],
+  ['handler', '  pick-and-roll, handler', '19.1', 16, 22],
+  ['rollMan', '  pick-and-roll, roll man', '6.2', 4.7, 7.7],
+  ['cut', '  cut', '7.3', 5.5, 9],
+  ['handoff', '  handoff', '5.5', 4, 7],
+  ['postUp', '  post-up', '4.2', 3, 5.5],
+  ['offScreen', '  off screen', '4.1', 3, 5.5],
+  ['pullUps', 'Pull-up attempts', '22.28', 18, 26],
+  ['catchShoot', 'Catch-and-shoot attempts', '27.60', 25, 30.5],
+  ['drives', 'Drives', '47.76', 43, 52.5],
+  ['postTouches', 'Post touches', '4.36', 3.5, 5.2],
+  ['paintTouches', 'Paint touches', '21.96', 18, 26],
+  ['offFouls', 'Offensive fouls', '1.47', 1.2, 1.8],
+  ['charges', '  charges', '0.35', 0.2, 0.6],
+];
 /** Limits on the whole game, against the engine before S4.5a (121.7 points, 90.0 attempts, seed 2026). */
 const LIMITS = { points: [105, 130], margin: 18, attempts: 90.0 + 4 } as const;
 
 const STATS = ['stl', 'blk', 'oreb', 'dreb', 'ast'] as const;
+
+/** `--games=N` plays only the start of the schedule, for a quick look while tuning. */
+const gameLimit = Number(process.argv.find((a) => a.startsWith('--games='))?.slice('--games='.length) ?? Infinity);
 
 function parseSeed(args: string[]): number {
   if (args.length > 1 || (args[0] && !args[0].startsWith('--seed='))) throw new Error(`Unknown argument: ${args.join(' ')}`);
@@ -87,7 +108,7 @@ function parseSeed(args: string[]): number {
 }
 
 async function main(): Promise<void> {
-  const seed = parseSeed(process.argv.slice(2));
+  const seed = parseSeed(process.argv.slice(2).filter((a) => !a.startsWith('--games=')));
   const context = await loadActivationContext();
   printActivationContextBanner(context);
   const { teams, players } = context;
@@ -117,6 +138,7 @@ async function main(): Promise<void> {
     const homePlayers = roster.get(home.id)!;
     const awayPlayers = roster.get(away.id)!;
     if (homePlayers.length < 5 || awayPlayers.length < 5) continue;
+    if (engine.teamGames >= 2 * gameLimit) break;
     const gameSeed = rng.nextInt(1, 2_000_000_000);
     const began = performance.now();
     const sim = simulateGame(
@@ -160,6 +182,15 @@ async function main(): Promise<void> {
         .map((l) => [l.playerId, { points: l.stats.points, steals: l.stats.steals }])));
     }
   }
+  if (gameLimit < Infinity) {
+    // A short run stands for a season, so the minutes filters still find players.
+    const scale = 1290 / gameLimit;
+    for (const p of seasons.values()) {
+      p.minutes *= scale;
+      p.fga *= scale;
+      for (const s of STATS) p.stats[s] *= scale;
+    }
+  }
   Object.assign(engine, spreadCounts([...seasons.values()], [...teamLines.values()]));
   for (const [key, value] of [...Object.entries(tally.counts), ...Object.entries(plays.counts)]) if (!(key in engine)) engine[key] = value;
   // Buckets nothing fell in still need a zero.
@@ -176,21 +207,17 @@ async function main(): Promise<void> {
   for (const key of ['foulMade', 'foulMissedTwo', 'foulMissedThree', 'andOne2', 'andOne3', 'foulPenalty', 'foulOffensive', 'tovBadPassOut', 'tovBallOut', 'tovTravel', 'tovShotClock', 'blkThree']) engine[key] ??= 0;
   engine.foulLooseBall ??= 0;
   engine.foulPersonal = (engine.foulNonShooting ?? 0) - engine.foulLooseBall;
-  // Every offensive foul in the engine is a charge until S4.5b.
-  engine.foulCharge = engine.foulOffensive;
-  engine.foulOffensiveOther = 0;
-  const breakPlays = plays.plays.get('transition') ?? { n: 0, points: 0, lost: 0 };
-  Object.assign(engine, { 'play.Transition': breakPlays.n, 'play.Transition.points': breakPlays.points, 'play.Transition.lost': breakPlays.lost,
-    // The other labels wait for S4.5b, so they stand together here. Only transition is compared.
-    'play.Spotup': plays.typedPlays - breakPlays.n });
-  for (const type of ['PRBallHandler', 'Isolation', 'Cut', 'PRRollMan', 'Handoff', 'Postup', 'OffScreen']) engine[`play.${type}`] = 0;
+  for (const [label, name] of Object.entries(SYNERGY_NAME)) {
+    const p = plays.plays.get(label as keyof typeof SYNERGY_NAME) ?? { n: 0, points: 0, lost: 0 };
+    Object.assign(engine, { [`play.${name}`]: p.n, [`play.${name}.points`]: p.points, [`play.${name}.lost`]: p.lost });
+  }
   for (const kind of ['short', 'paint', 'longTwo', 'three', 'blocked', 'ft']) for (const side of ['off', 'def']) {
     engine[`reb.${kind}.${side}`] ??= 0;
     for (const p of ['PG', 'SG', 'SF', 'PF', 'C']) engine[`reb.${kind}.${side}.${p}`] ??= 0;
   }
   for (const key of ['teamReb.off', 'teamReb.def', 'looseFoul.off', 'looseFoul.def']) engine[key] ??= 0;
   for (const p of seasons.values()) engine[`floor.${p.position}`] = (engine[`floor.${p.position}`] ?? 0) + p.minutes;
-  for (const key of ['frontCourtTouches', 'drives', 'driveFga', 'drivePasses', 'driveTov', 'driveFouls', 'catchShootFga', 'pullUpFga', 'potentialAst', 'secondaryAst']) engine[key] ??= 0;
+  for (const key of ['foulCharge', 'foulOffensiveOther', 'paintTouches', 'postTouches', 'screenAssists', 'postTouchFga', 'postTouchPasses', 'postTouchTov', 'postTouchFouls', 'frontCourtTouches', 'drives', 'driveFga', 'drivePasses', 'driveTov', 'driveFouls', 'catchShootFga', 'pullUpFga', 'potentialAst', 'secondaryAst']) engine[key] ??= 0;
 
   const targets = collectTouchTargets();
   console.log(`Touch baseline: ${engine.teamGames / 2} games, seed ${seed}, ${engine.eligible} players past the minutes filter\n`);
@@ -295,6 +322,13 @@ async function main(): Promise<void> {
     breakPoints: measure('play.points.Transition'), breakLost: 100 * measure('play.turnovers.Transition'), afterSteal: measure('after.steal.4'),
     afterRebound: measure('after.dreb.7'), breakShare: 100 * measure('play.share.Transition'), touches: measure('volume.frontCourtTouches'),
   });
+  const share = (type: string) => 100 * measure(`play.share.${type}`);
+  Object.assign(found, {
+    spotUp: share('Spotup'), isolation: share('Isolation'), handler: share('PRBallHandler'), rollMan: share('PRRollMan'), cut: share('Cut'),
+    handoff: share('Handoff'), postUp: share('Postup'), offScreen: share('OffScreen'),
+    pullUps: engine.pullUpFga / games, catchShoot: engine.catchShootFga / games, drives: engine.drives / games,
+    postTouches: engine.postTouches / games, paintTouches: engine.paintTouches / games, offFouls: engine.foulOffensive / games, charges: engine.foulCharge / games,
+  });
   const printGate = (name: string, gate: typeof DEFENSE_GATE) => {
     console.log(`${name}, per team-game unless noted`);
     let passed = true;
@@ -307,6 +341,7 @@ async function main(): Promise<void> {
   };
   printGate('DEFENSE GATE (S4.4)', DEFENSE_GATE);
   printGate('LIVE-BALL GATE (S4.5a)', LIVE_BALL_GATE);
+  printGate('PLAYS GATE (S4.5b)', PLAYS_GATE);
   const [points, attempts, margin] = [box.pts / games, box.fga / games, box.margin / (games / 2)];
   const inside = points >= LIMITS.points[0] && points <= LIMITS.points[1] && margin <= LIMITS.margin && attempts <= LIMITS.attempts;
   console.log(`Whole-game limits: ${points.toFixed(1)} points (${LIMITS.points.join('-')}), margin ${margin.toFixed(1)} (at most ${LIMITS.margin}), ${attempts.toFixed(1)} attempts (at most ${LIMITS.attempts.toFixed(1)}): ${inside ? 'inside' : 'OUTSIDE'}`);
@@ -314,11 +349,17 @@ async function main(): Promise<void> {
   console.log(`Rebounds of missed last free throws: defense ${each('reb.ft.def')}, offense ${each('reb.ft.off')}. Team rebounds: offense ${each('teamReb.off')}, defense ${each('teamReb.def')}. Loose-ball fouls in the penalty: ${each('looseBallPenalty')}`);
   console.log(`Breaks ${each('break.possessions')} per team-game, ${(plays.get('break.points') / plays.get('break.possessions')).toFixed(3)} points each against ${(plays.get('half.points') / plays.get('half.possessions')).toFixed(3)} for other possessions; ${((100 * plays.get('break.finished')) / plays.get('break.possessions')).toFixed(0)}% end before the defense is back`);
   console.log(`Shots on a break: ${((100 * plays.get('break.rim')) / plays.get('break.fga')).toFixed(0)}% at the rim, ${((100 * plays.get('break.threes')) / plays.get('break.fga')).toFixed(0)}% threes`);
-  console.log('Plays by label (outside breaks and putbacks, the label is still the set):');
-  console.log('  ' + 'Label'.padEnd(16) + 'Per team-game'.padStart(14) + 'Share'.padStart(8) + 'Points per play'.padStart(17) + 'Lost'.padStart(8));
+  const zone = (...names: string[]) => `${((100 * names.reduce((s, n) => s + plays.get(`shots.${n}`), 0)) / plays.get('shots')).toFixed(1)}%`;
+  console.log(`Shots: ${zone('rim')} at the rim, ${zone('short_midrange')} short midrange, ${zone('long_midrange')} long midrange, ${zone('corner_three', 'above_break_three', 'deep_three')} threes (NBA 28.7, 23.1, 7.3, 40.9)`);
+  const screens = plays.get('screens');
+  console.log(`On-ball screens: ${(screens / tally.get('halfCourt')).toFixed(2)} per half-court possession (2015-16: 1.05); dropped ${((100 * plays.get('screens.drop')) / screens).toFixed(0)}%, switched ${((100 * plays.get('screens.switch')) / screens).toFixed(0)}% (10% then), trapped ${((100 * plays.get('screens.trap')) / screens).toFixed(0)}%; help within 3 s ${((100 * plays.get('screens.helped')) / screens).toFixed(0)}% (48% then). Screen assists ${each('screenAssists')}`);
+  console.log(`Caught per team-game: ${['roll', 'pop', 'handoff', 'off_screen', 'cut', 'post'].map((k) => `${k.replace('_', ' ')} ${each(`caught.${k}`)}`).join(', ')}`);
+  console.log(`Post touches end in: a shot ${((100 * plays.get('postTouchFga')) / plays.get('postTouches')).toFixed(0)}%, a pass ${((100 * plays.get('postTouchPasses')) / plays.get('postTouches')).toFixed(0)}%, a turnover ${((100 * plays.get('postTouchTov')) / plays.get('postTouches')).toFixed(0)}%, a foul ${((100 * plays.get('postTouchFouls')) / plays.get('postTouches')).toFixed(0)}% (NBA 45, 36, 6, 7)`);
+  console.log('Plays by label:');
+  console.log('  ' + 'Label'.padEnd(25) + 'Per team-game'.padStart(14) + 'Share'.padStart(8) + 'Points per play'.padStart(17) + 'Lost'.padStart(8));
   for (const [label, p] of [...plays.plays].sort((a, b) => b[1].n - a[1].n)) {
     const share = label === 'misc' || label === 'putback' ? '-' : `${((100 * p.n) / plays.typedPlays).toFixed(1)}%`;
-    console.log('  ' + label.padEnd(16) + (p.n / games).toFixed(2).padStart(14) + share.padStart(8) + (p.points / p.n).toFixed(3).padStart(17) + `${((100 * p.lost) / p.n).toFixed(1)}%`.padStart(8));
+    console.log('  ' + label.padEnd(25) + (p.n / games).toFixed(2).padStart(14) + share.padStart(8) + (p.points / p.n).toFixed(3).padStart(17) + `${((100 * p.lost) / p.n).toFixed(1)}%`.padStart(8));
   }
   console.log('');
   console.log(`Average margin ${(box.margin / (games / 2)).toFixed(1)}, ${(box.pf / games).toFixed(1)} personal fouls per team-game`);
@@ -334,8 +375,8 @@ async function main(): Promise<void> {
   ]) {
     console.log('  ' + label.padEnd(42) + per(key).padStart(7) + per(`half.${key}`).padStart(8) + per(`transition.${key}`).padStart(12));
   }
-  const share = (a: string, b: string) => `${((100 * tally.get(a)) / tally.get(b)).toFixed(0)}%`;
-  console.log(`Help came on ${share('helped.beaten', 'won.beaten')} of drives that beat the defender and ${share('helped.half', 'won.half')} of those that got half a step; helpers made ${share('block.byHelper', 'block')} of blocks`);
+  const part = (a: string, b: string) => `${((100 * tally.get(a)) / tally.get(b)).toFixed(0)}%`;
+  console.log(`Help came on ${part('helped.beaten', 'won.beaten')} of drives that beat the defender and ${part('helped.half', 'won.half')} of those that got half a step; helpers made ${part('block.byHelper', 'block')} of blocks`);
   const covered = Object.values(BAND_OF).reduce((s, d) => s + engine[`defenderDistance.${d}.fga`], 0);
   console.log(`Openness covers ${((100 * covered) / box.fga).toFixed(0)}% of attempts\n`);
 

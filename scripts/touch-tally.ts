@@ -10,7 +10,7 @@
 import type { GameDiagObserver } from '../src/engine';
 import { POINTS_BY_ZONE } from '../src/engine/constants';
 import type { ContestLevel, PlayByPlayEvent } from '../src/models/game';
-import { beganAsBreak } from './play-tally';
+import { beganAsBreak, isStep } from './play-tally';
 
 type Decision = Parameters<NonNullable<GameDiagObserver['onDecision']>>[0];
 
@@ -38,9 +38,9 @@ export const BAND_OF: Record<ContestLevel, string> = {
 
 /** Measures the engine can count. The rest have no counterpart in the event stream, such as passes in the backcourt. */
 export const EMITTED = new RegExp([
-  '^volume\\.(frontCourtTouches|catchShootFga|pullUpFga|potentialAst|secondaryAst|drives|driveFga|drivePasses|driveTov|driveFouls)$', '^drive\\.',
+  '^volume\\.(frontCourtTouches|paintTouches|postTouches|catchShootFga|pullUpFga|potentialAst|secondaryAst|drives|driveFga|drivePasses|driveTov|driveFouls)$', '^drive\\.',
   '^(share|efg)\\.(shotClock|touchTime|dribbles|defenderDistance|cross)\\.', '^open\\.', '^clock\\.late$', '^defense\\.(foul|tov|blkThree)', '^foulRate\\.',
-  '^(top|pos|team|usage|steals)\\.', '^andOneRate$', '^(rebound|after)\\.', '^play\\.(share|points|turnovers)\\.Transition$', '^offFoul\\.',
+  '^(top|pos|team|usage|steals)\\.', '^andOneRate$', '^(rebound|after)\\.', '^play\\.', '^postTouch\\.', '^screen\\.', '^offFoul\\.',
 ].join('|'));
 
 export class TouchTally {
@@ -145,6 +145,7 @@ export class TouchTally {
     if (e.outcome === 'turnover') {
       both('turnover');
       if (e.foulPlayerId) both('foulOffensive');
+      if (e.foulPlayerId) both(e.offBall ? 'foulOffensiveOther' : 'foulCharge');
       const kind = { bad_pass: 'tovBadPassOut', out_of_bounds: 'tovBallOut', travel: 'tovTravel', shot_clock_violation: 'tovShotClock' } as Record<string, string>;
       if (kind[e.turnoverType!]) both(kind[e.turnoverType!]);
       if (e.stealCause) both(`steal.${e.stealCause}`);
@@ -159,7 +160,7 @@ export class TouchTally {
   private addWindow(events: PlayByPlayEvent[]): void {
     const [first] = events;
     if (first.outcome !== 'hold' || first.ballLocation !== 'backcourt') return;
-    const last = events.find((e) => !['hold', 'drive', 'pass'].includes(e.outcome))!;
+    const last = events.find((e) => !isStep(e))!;
     this.add('windows');
     this.add('windowSeconds', first.gameClock - last.gameClock);
     this.add('crossingClock', first.shotClock);
@@ -204,7 +205,7 @@ export class TouchTally {
         // A pass is written where it was caught, so its words say where it came from.
         else if (!FROM_BACKCOURT.test(e.description)) frontCourtTouch(); // it began in the front court
       }
-      if (e.outcome === 'hold') {
+      if (e.outcome === 'hold' || e.outcome === 'screen' || e.outcome === 'post') {
         drove = false;
         continue;
       }
