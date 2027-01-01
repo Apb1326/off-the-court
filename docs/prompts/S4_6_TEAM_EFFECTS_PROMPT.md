@@ -7,7 +7,7 @@ This unit fixes that. Calibration stays broken on this branch until S4.7. Your j
 ## Read first
 
 1. `AGENTS.md` in full, then `CLAUDE.md` for the environment (`node` is not on PATH by default).
-2. `docs/TOUCH_ENGINE_PLAN.md`: the design, the four approved exceptions, and the table of stand-ins. Rows owned by S4.6 are work for this unit, except the one on screen coverage by team (see Out of scope).
+2. `docs/TOUCH_ENGINE_PLAN.md`: the design, the four approved exceptions, and the table of stand-ins. Rows owned by S4.6 are work for this unit.
 3. `docs/TOUCH_TARGETS.md` and `docs/PROJECT_STATUS.md`. S4.5b must be merged into `touch-engine` and S4.6 the next unit. If not, stop.
 4. All of `src/engine/touch/`, then `possession.ts`, `tactics.ts`, `fatigue.ts`, `substitution.ts`, `index.ts`, `play-types.ts`, `defense.ts`, `rebound.ts`, `live-ball.ts`, `foul-outcome.ts`, `spacing.ts` and `constants.ts`.
 5. `scripts/measure-touch-baseline.ts` with its two tallies, `test-touch-loop.ts`, `live-ball-checks.ts`, `test-event-stream.ts`, `test-defense-ab.ts` and `test-spacing-ab.ts`.
@@ -26,19 +26,27 @@ Save the output of every script under Verification, the four sample quarters, an
 
 NBA figures are 2025-26 for players, and the 2023-24 to 2025-26 range or average for teams and clocks. Engine figures are from 2,610 games after S4.5b (every pair of teams, three times on each home court) unless noted.
 
+Definitions, for the tables here and in Part F:
+
+- **Players:** at least 1,000 real minutes in 2025-26 and 1,000 simulated minutes, the latter scaled to an 82-game season. Position rows are plain averages over players.
+- **Team strength:** average scoring margin per game. Its offense and defense are points scored and allowed per game.
+- **Spread, noise removed:** the square root of (the variance of the 30 team averages, less the mean over teams of each team's game-to-game variance divided by its games).
+- **Top five against bottom five:** teams ranked by average margin. For a real season, the games they played each other that season. For the engine, rank on the 2,610 games, then play 1,000 new games: the 25 pairings, 20 times on each home court, on other seeds. The 2,610 games hold only 150 of these, which leaves about 3 points of error on the win rate; 1,000 leave about 1.2.
+- **Shots within 7 s of an opponent's basket:** the basket is a made field goal, not a free throw. A foul or timeout in between does not break the count; a rebound or turnover does.
+
 | | NBA | Engine now |
 |---|---:|---:|
-| **Who uses the ball** (256 players; plays are attempts + 0.44 × free throws + turnovers, per 36) | | |
-| Spread of plays used, standard deviation | 4.84 | 7.27 |
-| Plays used, top 15 / bottom 15 | 27.9 / 9.2 | 35.5 / 7.0 |
-| Correlation of `usageRate` with plays used | 0.97 | 0.70 |
-| Plays used: point guards / centers | 18.0 / 15.4 | 21.5 / 13.1 |
-| Assists per 36, top 15 | 9.0 | 6.8 |
+| **Who uses the ball** (215 players; plays are attempts + 0.44 × free throws + turnovers, per 36) | | |
+| Spread of plays used, standard deviation | 4.85 | 7.46 |
+| Plays used, top 15 / bottom 15 | 27.8 / 9.6 | 35.3 / 7.4 |
+| Correlation of `usageRate` with plays used | 0.97 | 0.69 |
+| Plays used: point guards / centers | 18.3 / 15.8 | 22.6 / 13.4 |
+| Assists per 36, top 15 | 8.9 | 6.8 |
 | Correlation of engine and real assists per 36 | | 0.58 |
 | **Good teams and bad teams** | | |
-| Top five against bottom five: wins / average margin | 86–96% / 15.6–16.1 | 91% / 16.3 |
-| Spread of team strength, noise removed | 5.2–5.9 | 5.5 |
-| Correlation of team strength with 2025-26 | | 0.70 (offense 0.58, defense 0.26) |
+| Top five against bottom five: wins / average margin | 86–96% / 15.6–16.1 | 84% / 14.2 |
+| Spread of team strength, noise removed | 5.3–6.0 | 5.0 |
+| Correlation of team strength with 2025-26 | | 0.70 (offense 0.58, defense 0.25) |
 | **Clock and score** | | |
 | Quarters 1–3 that end with a shot in the last 3 s | 79% | 67% |
 | Points in the fourth, both teams, against the average of the first three | −2.3 | +1.5 |
@@ -49,8 +57,8 @@ NBA figures are 2025-26 for players, and the 2023-24 to 2025-26 range or average
 
 Four things follow.
 
-- **The team gap is already fixed.** S4.4 had the top five winning 77%. Screens, rolls and breaks made it 91%. This unit must keep it, not chase it. Some of it may rest on stars using far too many plays, so it can shrink when usage is corrected. If it leaves the band, find the cause in the players. Never use a score-based or team-strength term.
-- **Usage is wrong for a reason other than the one in the plan.** The plan blames the raw usage ratio. Softening it is not the answer: with its square root, the spread fell to 6.2 but the correlation with real usage fell from 0.70 to 0.54, and the top five won only 78%. The players with too many plays are the **good shooters** (correlation of the error with `outsideShooting` is 0.57, with `offensiveIQ` 0.40). Everyone compares their own shot with the same league-average value of playing on, so a great shooter sees a good shot nearly every time and a poor one almost never does. Stephen Curry uses 46 plays per 36 against 28, Jamal Murray 38 against 23, and Julius Randle 13 against 23.
+- **The team gap is close, but a little small.** The top five win 84% of the time (give or take 1.2 points), just under the lowest real season. An earlier count read 91%, but its method was not recorded and two fresh sets of seeds did not reproduce it. This unit must not shrink the gap. Some of it may rest on stars using far too many plays, so it can shrink when usage is corrected. If it leaves the band, find the cause in the players. Never use a score-based or team-strength term.
+- **Usage is wrong mainly because of shot value, not the raw usage ratio.** Softening the ratio is not the answer: in an earlier test with its square root, the spread fell to 6.2 but the correlation with real usage fell from 0.70 to 0.54, and the team gap shrank. The players with too many plays are the **good shooters** (correlation of the error with `outsideShooting` is 0.57, with `offensiveIQ` 0.40). Everyone compares their own shot with the same league-average value of playing on, so a great shooter sees a good shot nearly every time and a poor one almost never does. Stephen Curry uses 45 plays per 36 against 28, Jamal Murray 38 against 23, and Julius Randle 12 against 23.
 - **The best passers get too few assists.** `assistRate` is in every player's tendencies and nothing in the engine reads it.
 - **Weak defenders are already attacked more.** In a test lineup of four studs and one sieve, the sieve faced 40% of attacks instead of 20%, and that lineup gave up 0.970 points a possession against 0.926 for five equal defenders with the same average. That comes from shot values alone. Nobody goes looking for the sieve.
 
@@ -58,15 +66,17 @@ Four things follow.
 
 ## Part A — put the reference on record (first commit)
 
-- Add the clock-and-score rows and the plays-used rows to `scripts/derive-touch-targets.ts` as INFORMATIONAL, by season and pooled, with every definition, and regenerate `docs/TOUCH_TARGETS.md`. No existing value, tier or tolerance may change. If your counts differ from the table by more than one point or 3%, stop and report.
-- Add `scripts/measure-team-gaps.ts`: every pair of teams, three times on each home court, fixed seeds, run in several processes. It prints the team rows above for the engine and for the three real seasons. Later phases will reuse it.
+- Add the clock-and-score rows and the plays-used rows to `scripts/derive-touch-targets.ts` as INFORMATIONAL, by season and pooled, with every definition, and regenerate `docs/TOUCH_TARGETS.md`. No existing value, tier or tolerance may change. If your NBA counts differ from the table by more than one point (for percentages) or 3% (for the rest), stop and report.
+- Add `scripts/measure-team-gaps.ts`: every pair of teams, three times on each home court, fixed seeds, run in several processes. It prints the team rows above for the engine and for the three real seasons, as defined above, with the standard error of the win rate. Run it before changing any mechanic and keep the output as the "before". Later phases will reuse it.
 
 ## Part B — one ball (do this first; everything else depends on it)
 
 `usageRate` should set **how often** a player ends a play. The value of a shot should decide **which** of their chances they take.
 
-- Compare a shot with what is normal **for that player**, not with one league number. For example, subtract the player's own expected value over their usual looks before it moves the weight. A good look for a poor shooter should then tempt them as much as a good look tempts a star. The possession still has to prefer good shots: a poor shooter's open three must not become as good an idea as Curry's.
-- Then find every other place that hands someone extra plays and check it against `usageRate`: who brings the ball up, who screens are called for, drive and screen tendencies, the set's target, putbacks, breaks. Report how many plays each one adds for guards and for bigs. Point guards use 20% too many and centers 15% too few.
+- **Whether to shoot.** Compare the handler's own shot with what is normal **for that player**, not with one league number. For example, subtract the player's own expected value over their usual looks before it moves the weight. A good look for a poor shooter should then tempt them about as much as a good look tempts a star. The same applies to a player's own drive or post-up.
+- **Whom to pass to.** Here real value still counts, so an open Curry is a better target than an open poor shooter, and the possession still prefers good shots. But today every pass is weighted by what the receiver's shot is worth (`caughtValue` in `decision.ts`, and the same in `weighRun`), so good shooters are also thrown the ball far too often. Limit how much that adds, and report how much is left.
+- **Count usage once.** `usageShare` now multiplies both a player's chance of getting the ball and their chance of shooting it, so its effect is close to squared. Decide where it acts and say why.
+- Then find every other place that hands someone extra plays and check it against `usageRate`: who brings the ball up, who screens are called for, drive and screen tendencies, the set's target, putbacks, breaks. Report how many plays each one adds for guards and for bigs, passes received included. Point guards use about 23% too many and centers 15% too few.
 - Usage stays relative to the five on the floor. Five stars must still push each other down, and a role player beside four low-usage teammates must still take more. Keep the existing test.
 - Keep both effects on efficiency honest. A star who takes more must take worse ones at the margin. Do not add an efficiency penalty for usage; the harder shots should cause it.
 - **Passing.** Use `assistRate` and `passing` for who looks to create for others: how often a player passes out of an advantage, and how well they find the best-placed teammate. Assists are still only the last pass within 2.5 seconds. No assist roll, and no bonus to the shot for who passed it.
@@ -92,10 +102,15 @@ Four things follow.
 ## Part E — the clock, the score and tired legs
 
 - **End of a period.** In the first three quarters a team that has the ball with the shot clock off holds it for the last shot, and a team with 30 to 40 seconds left may go early to get two possessions for one. A hurried heave at the end still counts as a shot.
+- **Last possession of the fourth or overtime.** A team that is tied, or behind by one or two, with the ball and the shot clock off plays for the last shot and leaves time to get one up. `tactics.ts` knows only "trailing" and "leading", so a tied team has no rule today and a team down one hurries.
 - **Late and close.** Trailing teams look for threes and quick twos; leading teams use the clock and avoid risk. `tactics.ts` already has the time and score rules. Make the touch loop use them for **which action** is chosen, not only for the length of a hold and the zone weights.
 - **Late and decided.** With a big lead in the fourth, both teams slow down and the fourth quarter scores less. The coasting terms and the garbage-time substitutions stay as they are; do not add another score-based change to shooting.
-- **Fouls.** Overtime carries the fourth quarter's team fouls. Check the current NBA rulebook for the penalty in overtime and in the last two minutes of a period, cite it, and correct the count. Intentional fouls are already close (0.69 a game against 0.69).
-- **Tired legs.** Shooting does not fall in the fourth quarter. Look at how tired the players on the floor actually are by quarter before changing anything. If fatigue never builds because substitutions come too early, say so. You may change `BASE_FATIGUE_PER_POSSESSION`, `BENCH_RECOVERY_PER_MINUTE` and `FATIGUE_PERFORMANCE_PENALTY`, which carry no tag today; give them one. Leave the two substitution thresholds alone, because they set minutes.
+- **Fouls.** Overtime carries the fourth quarter's team fouls. Check the current NBA rulebook for the penalty in overtime and in the last two minutes of a period, cite it, and correct the count. Three things go with it:
+  - Judge the penalty at the clock time of the foul. `isInPenalty` reads the clock from when the call began, so a play that crosses the two-minute mark would use the wrong rule. What players expect from a foul must use the same rule.
+  - Intentional fouls give two free throws even outside the penalty. Make them follow the same rule: outside it, the offense keeps the ball. They are close today (0.69 a game against 0.69), so report how far the count moves.
+  - `test-touch-loop.ts` checks the old count, with overtime carrying on from the fourth quarter and intentional fouls left out. Rewrite that one rule to match the rulebook.
+- **Tired legs.** Shooting does not fall in the fourth quarter. Players on the floor average 0.21 fatigue in the first quarter and 0.29 to 0.30 in the other three, so there is little extra tiredness late, and it weakens defenders as well as shooters. Doubling `FATIGUE_PERFORMANCE_PENALTY` did not lower fourth-quarter shooting. Report fatigue and shooting by quarter, and what holding for the last shot and late threes do to them. You may change `FATIGUE_PERFORMANCE_PENALTY` if you can show it helps.
+- **Do not change `BASE_FATIGUE_PER_POSSESSION` or `BENCH_RECOVERY_PER_MINUTE`.** They set minutes, because rotations compare fatigue with fixed cutoffs in `substitution.ts` (0.25, 0.35 and 0.45). Building fatigue a third faster took the 30 most-used players from 32.4 minutes to 29.8. Leave those cutoffs and `FATIGUE_FORCE_SUB_THRESHOLD` alone too. Nothing reads `FATIGUE_SUB_THRESHOLD`; say so in its comment. Give all three fatigue constants a tag.
 
 **Late-game rules must not read the margin to steer the result.** They may change what a team tries, never how well a shot goes in.
 
@@ -107,13 +122,13 @@ Add to `scripts/test-touch-loop.ts` and `live-ball-checks.ts`, keeping the run u
 2. Five high-usage players on one floor use fewer plays each than the same player beside four low-usage ones (the existing test, unchanged).
 3. A better passer gets more assists in the same lineup, and the teammates' looks get better.
 4. A handler facing one weak defender brings that defender into the screen more often than chance, and a smart handler more than a poor one.
-5. Four studs and one sieve give up more than five equal defenders with the same average, in real games.
+5. Four studs and one sieve give up more than five equal defenders with the same average, in real games. This already holds, so it only guards against losing it; rule 4 is what shows hunting.
 6. A weak defender starts on the least dangerous attacker who fits, and never changes matchups except through `switchMen`.
 7. More crashing brings more offensive rebounds **and** more points to the other team's breaks.
-8. A team with the ball and the shot clock off in the first three quarters usually takes the last shot, and the period never ends with it holding the ball more often than it does now.
+8. A team with the ball and the shot clock off in the first three quarters, or tied at the end of the fourth or overtime, usually takes the last shot, and the period never ends with it holding the ball more often than it does now.
 9. Trailing late raises the share of threes; leading late lowers it and lengthens possessions. Neither changes the make probability of the same shot.
-10. Team fouls and the penalty follow the cited rule in overtime and in the last two minutes.
-11. The number of rolls per decision is still constant, and every S4.3 to S4.5b rule still passes.
+10. Team fouls and the penalty follow the cited rule in overtime and in the last two minutes, for intentional fouls too, and for a play that starts before the two-minute mark and is fouled after it.
+11. The number of rolls per decision is still constant, and every S4.3 to S4.5b rule still passes, except the penalty rule that Part E rewrites.
 
 Break rules 1, 4, 7 and 10 on purpose, one at a time, show that a test fails each time, and restore the code.
 
@@ -125,34 +140,37 @@ These bands are set now, before tuning. They are planning checks, wider than the
 
 | Measure | NBA | Now | Accept |
 |---|---:|---:|---|
-| Spread of plays used per 36 | 4.84 | 7.27 | 4.2 to 5.8 |
-| Plays used per 36, top 15 | 27.9 | 35.5 | 25.5 to 30.5 |
-| Correlation of `usageRate` with plays used | 0.97 | 0.70 | 0.87 or more |
-| Plays used per 36, point guards / centers | 18.0 / 15.4 | 21.5 / 13.1 | 16.5 to 19.5 / 14.0 to 17.0 |
+| Spread of plays used per 36 | 4.85 | 7.46 | 4.2 to 5.8 |
+| Plays used per 36, top 15 | 27.8 | 35.3 | 25.5 to 30.5 |
+| Correlation of `usageRate` with plays used | 0.97 | 0.69 | 0.87 or more |
+| Plays used per 36, point guards / centers | 18.3 / 15.8 | 22.6 / 13.4 | 16.5 to 19.5 / 14.0 to 17.0 |
 | Attempts per 36, top usage fifth less bottom fifth | 9.33 | 11.80 | 8.0 to 10.7 |
-| Assists per 36, top 15 | 9.0 | 6.8 | 7.8 to 10.2 |
+| Assists per 36, top 15 | 8.9 | 6.8 | 7.8 to 10.2 |
 | Correlation of engine and real assists per 36 | | 0.58 | 0.75 or more |
-| Top five against bottom five, wins | 86–96% | 91% | 84% to 97% |
-| The same, average margin | 15.6–16.1 | 16.3 | 13.5 to 18.5 |
-| Spread of team strength | 5.2–5.9 | 5.5 | 4.8 to 6.4 |
-| Correlation of team strength with 2025-26 | | 0.70 | 0.65 or more |
+| Top five against bottom five, wins † | 86–96% | 84% | 84% to 97% |
+| The same, average margin † | 15.6–16.1 | 14.2 | 13.5 to 18.5 |
+| Spread of team strength † | 5.3–6.0 | 5.0 | 4.8 to 6.4 |
+| Correlation of team strength with 2025-26 † | | 0.70 | 0.65 or more |
 | Quarters 1–3 ending with a shot in the last 3 s | 79% | 67% | 72% to 86% |
 | Points in the fourth against the first three, both teams | −2.3 | +1.5 | −4.0 to −0.5 |
-| Effective shooting in the fourth against the first three, points | −1.1 | +0.3 | −2.2 to −0.2 |
 | Threes when trailing late by 1–9, against usual | 1.16 | 1.05 | 1.08 to 1.28 |
 | Shots within 7 s of an opponent's basket, per team-game | 1.14 | 0.4 | 0.8 to 1.5 |
+
+† From `measure-team-gaps.ts` on its own fixed seeds, judged on the run after the final change. Every other row must pass on each of the four seeds. The win rate starts at the edge of its band and carries about 1.2 points of error, so report that error beside it and do not tune to move it by less.
+
+**Report, not gated:** effective shooting in the fourth against the first three (NBA −1.1 points, now +0.3). No lever in this unit is known to lower it without moving minutes or using the score.
 
 **Still required:** every S4.3, S4.4, S4.5a and S4.5b gate row, with its bands unchanged. They are in `measure-touch-baseline.ts`. `test-spacing-ab.ts` and `test-defense-ab.ts` must pass and `validate-lineups.ts --check` must not regress.
 
 **Changing constants.** You may change constants added here and earlier touch-loop constants tagged **[design]**. Apart from what this prompt names, removes or corrects, never change a **[measured]** constant, any other existing constant, a target or a tolerance. Tune on seed 2026 and the fixed team-gap seeds. Record each round: what changed, why, and what moved. After at most about ten rounds, run seeds 7, 42 and 123 once without further changes. If the gate still fails, stop and report which numbers conflict. Tag every new constant [measured] with its source, or [design] with a sane range.
 
-**Stop and explain, rather than tune around it,** if points per game leave 105 to 130, average margin passes 18, or shot attempts rise by more than 4 per team-game.
+**Stop and explain, rather than tune around it,** if points per game leave 105 to 130, average margin passes 18, or shot attempts pass 94.0 per team-game (91.1 now). These are the limits already in `measure-touch-baseline.ts`; do not move them.
 
 **Expected misses, to report and not fix here:** too few threes and too much short midrange, zone percentages, the share of late-clock shots, and the scoring level (S4.7).
 
 **Report, do not change: minutes.** The engine's rotations ignore each player's `minuteTargets`. Players who really play 34 or more minutes get about 29 (18 players), and those who play 10 to 18 get 9. Changing rotations moves every per-game number and is the maintainer's decision. Report what the correct usage does to it.
 
-**Report: team defense.** The engine's defenses match the real 2025-26 ranking poorly (0.26). Say how much comes from the ratings of the players and how much from the mechanics, by comparing a simple sum of ratings *in the report only* with the simulated results.
+**Report: team defense.** The engine's defenses match the real 2025-26 ranking poorly (0.25). Say how much comes from the ratings of the players and how much from the mechanics, by comparing a simple sum of ratings *in the report only* with the simulated results.
 
 ## Sample games
 
@@ -199,7 +217,7 @@ git diff --check
 ## Documentation
 
 - `docs/PROJECT_STATUS.md`: results, new hashes marked branch-only, profile misses with owners, and the next step: the speed pass, then S4.7.
-- `docs/TOUCH_ENGINE_PLAN.md`: remove the stand-ins this unit replaced, correct the usage row's explanation, and add any new ones with their owner.
+- `docs/TOUCH_ENGINE_PLAN.md`: remove the stand-ins this unit replaced, the usage row included, and add any new ones with their owner. Replace the 91% and 16.3 points in its S4.6 note with the figures and the method used here.
 - `AGENTS.md`: no edits. If a rule seems to need one, stop.
 - `docs/prompts/README.md` already lists this prompt.
 
@@ -223,4 +241,4 @@ Stop and report, without working around it, if:
 
 ## Report back
 
-Lead with whether the gate passed on all four seeds. Then the sample quarters and endings with your own list of what looks wrong, the top ten scorers against real life, what happened to the team gap when usage was fixed, the design choices you made and why, the misses and who owns them, the tuning log, speed, and every check with its result.
+Lead with whether the gate passed: the player and clock rows on all four seeds, and the team rows on their fixed seeds. Then the sample quarters and endings with your own list of what looks wrong, the top ten scorers against real life, what happened to the team gap when usage was fixed, the design choices you made and why, the misses and who owns them, the tuning log, speed, and every check with its result.
