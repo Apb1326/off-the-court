@@ -42,7 +42,7 @@ only by `scripts/build-league.ts`) via `scripts/s2d-activation-context.ts` —
 a numerical result is only valid alongside its printed activation-context
 banner.
 
-**Shot math is additive and clamped.** `resolveShot` sums base zone % plus shooter, defender, fatigue, play-type, contest, form, momentum, and rush terms, then clamps to `[0.05, 0.95]`. Keep new modifiers additive and inside the clamp — no multiplicative terms that escape the bounds.
+**Shot math is additive and clamped.** `resolveShot` sums base zone % plus shooter, defender, fatigue, contest, form, momentum, and rush terms, then clamps to `[0.05, 0.95]`. Keep new modifiers additive and inside the clamp — no multiplicative terms that escape the bounds.
 
 **Determinism.** Any new variation must draw from `SeededRNG` and consume randomness in a stable order. A branch that sometimes draws and sometimes doesn't will desync the stream. **Each possession has its own `SeededRNG` stream**, derived from the game seed and the possession number (`possessionSeed` in `src/lib/rng.ts`) and kept through an offensive rebound or a non-penalty foul, so a change inside one possession cannot shift the rolls of the next. Form draws and the opening tip use a separate setup stream. Inside a possession, every decision draws the same number of rolls in the same order, including rolls its outcome does not need; shots, free throws and rebounds end the action and may draw what they need. `spacing.ts` and the versatility math are deliberately pure arithmetic (no RNG) so they don't perturb it — keep them that way. Verify with `tsx scripts/test-determinism.ts`.
 

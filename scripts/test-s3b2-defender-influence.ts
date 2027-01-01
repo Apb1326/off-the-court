@@ -205,12 +205,12 @@ function rngTraceContract(): void {
   const defender = player('D-trace', { block: 80 });
 
   const blockedRng = new TracingRNG(1);
-  const blocked = resolveShot(shooter, 0, defender, 0, 'rim', 'spot_up', blockedRng);
+  const blocked = resolveShot(shooter, 0, defender, 0, 'rim', blockedRng);
   assert(blocked.blocked && !blocked.made && !blocked.fouled, 'blocked trace result changed');
   exactArray(blockedRng.values, BLOCKED_TRACE, 'blocked trace');
 
   const unblockedRng = new TracingRNG(42);
-  const unblocked = resolveShot(shooter, 0, defender, 0, 'rim', 'spot_up', unblockedRng);
+  const unblocked = resolveShot(shooter, 0, defender, 0, 'rim', unblockedRng);
   assert(!unblocked.blocked && !unblocked.made && !unblocked.fouled, 'unblocked trace result changed');
   exactArray(unblockedRng.values, UNBLOCKED_TRACE, 'unblocked trace');
 }
@@ -224,7 +224,7 @@ function resolvedMakeProbability(
   const shooter = player(`S-probability-${zone}`);
   const defender = player(`D-probability-${zone}`, { perimeterDefense, interiorDefense, block: 1 });
   const rng = new TracingRNG(42);
-  const result = resolveShot(shooter, 0, defender, 0, zone, 'spot_up', rng, 0, ctx);
+  const result = resolveShot(shooter, 0, defender, 0, zone, rng, 0, ctx);
   assert(!result.blocked, `${zone}: probability fixture unexpectedly blocked`);
   assert(rng.booleanProbabilities.length === 3, `${zone}: probability fixture draw shape changed`);
   return rng.booleanProbabilities[1];
@@ -236,7 +236,7 @@ function sampleMakes(zone: ShotZone, perimeterDefense: number, interiorDefense: 
   const rng = new SeededRNG(seed);
   let made = 0;
   for (let shot = 0; shot < SAMPLE_SHOTS; shot++) {
-    if (resolveShot(shooter, 0, defender, 0, zone, 'spot_up', rng).made) made++;
+    if (resolveShot(shooter, 0, defender, 0, zone, rng).made) made++;
   }
   return made;
 }

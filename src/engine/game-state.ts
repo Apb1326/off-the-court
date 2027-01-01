@@ -1,5 +1,5 @@
 import { Player } from '@/models/player';
-import { BallLocation, PlayByPlayEvent, PossessionOutcome, PlayType, ShotZone } from '@/models/game';
+import { BallLocation, PassKind, PlayByPlayEvent, PossessionOutcome, PlayType, ShotZone } from '@/models/game';
 import { SeededRNG } from '@/lib/rng';
 import { ClockState } from './clock';
 
@@ -105,7 +105,8 @@ export interface GameState {
     eventIndex: number;
     /** Who guards whom at this moment, attacker to defender. A copy. */
     guarding: ReadonlyMap<string, string>;
-    action: 'shoot' | 'drive' | 'pass' | 'hold';
+    action: 'shoot' | 'drive' | 'pass' | 'hold' | 'screen' | 'post';
+    passKind?: PassKind;
   }) => void;
   /** The safety cap on decisions was reached, which is a bug. */
   diagDecisionCap?: () => void;

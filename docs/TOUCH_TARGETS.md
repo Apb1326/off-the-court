@@ -41,9 +41,9 @@ spelled out there and are the commonly published tracking definitions.
 | Rebounds by position and kind of miss | Player rebounds of missed field goals per 36 minutes of every player listed at that position, with no minutes filter | Same rule |
 | Shot after a rebound or steal | Seconds on the game clock from that row to the shooting team's next shot. Rebounds are by a player, off a field goal or, for the defense, a free throw too. Clocks are whole seconds until the last minute, so a one-second band is not reliable | Same rule, with clocks in tenths rounded up to whole seconds |
 | Play | Ends at a shot, a turnover or a trip to the line; an offensive rebound starts a new play. Synergy shares leave out its miscellaneous group and, because they were not collected, putbacks | Counted the same way, not by possession. Miscellaneous plays and putbacks are left out of the shares |
-| Post touch, paint touch | A touch that starts within 12 feet facing away from the basket, or in the paint (commonly published tracking definitions); results are the shots, passes, turnovers and fouls the NBA lists for them, which do not sum to one | None yet |
-| Screen assist | A screen that leads directly to a teammate's made field goal (glossary) | None yet |
-| Charge, other offensive foul | "Offensive Charge" and "Offensive" foul rows. The second group includes illegal screens, which are not listed apart | An offensive foul in the engine is a charge |
+| Post touch, paint touch | A touch that starts within 12 feet facing away from the basket, or in the paint (commonly published tracking definitions); results are the shots, passes, turnovers and fouls the NBA lists for them, which do not sum to one | A post touch begins with an entry pass or when a player starts backing their man down. A paint touch is any other catch in the paint, or an offensive rebound the player gathers; going straight back up is not one, because the league's shots off paint touches leave no room for putbacks beside cuts and rolls |
+| Screen assist | A screen that leads directly to a teammate's made field goal (glossary) | A make straight off an on-ball screen, a drive from one, a handoff or an off-ball screen |
+| Charge, other offensive foul | "Offensive Charge" and "Offensive" foul rows. The second group includes illegal screens, which are not listed apart | An illegal screen is its own turnover, marked `offBall`; every other offensive foul is a charge |
 
 ## Limits of the data
 

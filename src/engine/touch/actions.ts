@@ -1,10 +1,11 @@
 import { Player } from '@/models/player';
+import { PassKind } from '@/models/game';
 import { SeededRNG } from '@/lib/rng';
 import {
   TOUCH_BREAK_LOSS_MULT, TOUCH_CARE_COEF, TOUCH_CARE_MULT_MAX, TOUCH_CARE_MULT_MIN, TOUCH_DOUBLED_LOSS_MULT, TOUCH_DRIVE_ADVANTAGE_BONUS,
   TOUCH_DRIVE_BEATEN_BASE, TOUCH_DRIVE_BEATEN_COEF, TOUCH_DRIVE_CHANCE_MAX, TOUCH_DRIVE_CHANCE_MIN, TOUCH_DRIVE_HALF_BASE,
   TOUCH_DRIVE_HALF_COEF, TOUCH_DRIVE_LOSS, TOUCH_DRIBBLES_PER_SECOND, TOUCH_FOUL_CHANCE, TOUCH_FOUL_IQ_COEF, TOUCH_HOLD_LOSS,
-  TOUCH_PASS_LOSS, TOUCH_PASS_TO_PAINT_MULT, TOUCH_SETTLE_SECONDS, TOUCH_STEAL_COEF, TOUCH_STEAL_IQ_COEF,
+  TOUCH_HANDOFF_LOSS_MULT, TOUCH_PASS_LOSS, TOUCH_PASS_TO_PAINT_MULT, TOUCH_POST_BEATEN_BASE, TOUCH_POST_CHANCE_MAX, TOUCH_POST_COEF, TOUCH_POST_HALF_BASE, TOUCH_POST_LOSS, TOUCH_POST_SIZE_COEF, TOUCH_SETTLE_SECONDS, TOUCH_STEAL_COEF, TOUCH_STEAL_IQ_COEF,
   TOUCH_STEAL_MULT_MAX, TOUCH_STEAL_MULT_MIN,
 } from '../constants';
 import { Ball, Court } from './court';
@@ -18,13 +19,17 @@ export interface Rolls {
   who: number;     // which defender: the thief, the doubler or the helper
   help: number;    // whether help comes to a drive, or whether a swing catches the defense
   recover: number; // whether the defenders trade men once the ball leaves
+  coverage: number; // how a screen or handoff is played
+  gap: number;      // how open a screen, cut or handoff leaves someone
+  roll: number;     // whether the screener rolls or pops
 }
 
-export const ROLLS_PER_DECISION = 7;
+export const ROLLS_PER_DECISION = 10;
 
 export function drawRolls(rng: SeededRNG): Rolls {
   return {
     double: rng.next(), choice: rng.next(), time: rng.next(), result: rng.next(), who: rng.next(), help: rng.next(), recover: rng.next(),
+    coverage: rng.next(), gap: rng.next(), roll: rng.next(),
   };
 }
 
@@ -70,8 +75,8 @@ export const isLeftOpen = (ball: Ball, p: Player) => ball.help?.left.id === p.id
  * A pass is stolen by the receiver's defender or by one of the others in the
  * lane. Nobody is on a receiver left open, so only the lane is a danger.
  */
-export function passLoss(court: Court, ball: Ball, receiver: Player, toPaint: boolean): LossOdds {
-  const risk = carelessness(court, ball.handler, 'passing')
+export function passLoss(court: Court, ball: Ball, receiver: Player, toPaint: boolean, kind?: PassKind): LossOdds {
+  const risk = carelessness(court, ball.handler, 'passing') * (kind === 'handoff' ? TOUCH_HANDOFF_LOSS_MULT : 1)
     * (toPaint ? TOUCH_PASS_TO_PAINT_MULT : 1) * (ball.run ? TOUCH_BREAK_LOSS_MULT : 1) * (ball.help?.kind === 'double' ? TOUCH_DOUBLED_LOSS_MULT : 1);
   const stealRisk = TOUCH_PASS_LOSS.stolen * risk * court.input.pressure.stealMult;
   const guard = isLeftOpen(ball, receiver) ? undefined : court.defenderOf(receiver);
@@ -83,7 +88,7 @@ export function passLoss(court: Court, ball: Ball, receiver: Player, toPaint: bo
 }
 
 /** A dribble is stripped by the player guarding it, or by whoever steps in on the drive. */
-export function dribbleLoss(court: Court, ball: Ball, action: 'hold' | 'drive'): LossOdds {
+export function dribbleLoss(court: Court, ball: Ball, action: 'hold' | 'drive' | 'post'): LossOdds {
   const risk = carelessness(court, ball.handler, 'ballHandling') * (ball.help?.kind === 'double' ? TOUCH_DOUBLED_LOSS_MULT : 1)
     * (ball.run ? TOUCH_BREAK_LOSS_MULT : 1);
   const stealRisk = risk * court.input.pressure.stealMult;
@@ -93,6 +98,10 @@ export function dribbleLoss(court: Court, ball: Ball, action: 'hold' | 'drive'):
     const pair = ball.help ? [onBall, ball.help.defender] : [onBall];
     return lossOdds(pair.map((defender) => ({ defender, chance: (chance / pair.length) * hands(court, defender) })),
       TOUCH_HOLD_LOSS.out * risk, TOUCH_HOLD_LOSS.travel * risk);
+  }
+  if (action === 'post') {
+    return lossOdds([{ defender: onBall, chance: TOUCH_POST_LOSS.onBall * stealRisk * hands(court, onBall) }],
+      TOUCH_POST_LOSS.out * risk, TOUCH_POST_LOSS.travel * risk, TOUCH_POST_LOSS.charge * risk);
   }
   // A doubled player is stripped by one of the two on them; otherwise anyone might step in.
   const helpers = ball.help ? [{ defender: ball.help.defender, weight: 1 }] : court.helpers(ball.handler);
@@ -137,8 +146,23 @@ export function driveOdds(court: Court, ball: Ball, lost: number): DriveOdds {
   return { beaten, half, stopped: Math.max(0, 1 - lost - beaten - half) };
 }
 
-/** Dribbles after holding for `held` seconds in all. Someone who catches it settles first. */
-export function dribblesFor(source: Ball['source'], held: number): number {
-  const settle = source === 'bring_up' ? 0 : TOUCH_SETTLE_SECONDS;
+/**
+ * Backing a defender down: strength, touch around the basket and size against
+ * strength, interior defense and size. A small defender switched onto a big is
+ * what makes throwing it in worthwhile.
+ */
+export function postOdds(court: Court, p: Player, lost: number): DriveOdds {
+  const defender = court.defenderOf(p);
+  const edge = ((court.rating(p, 'strength') + court.rating(p, 'interiorScoring')) / 2
+    - (court.rating(defender, 'strength') + court.rating(defender, 'interiorDefense')) / 2) / 40
+    + TOUCH_POST_SIZE_COEF * (p.height - defender.height);
+  const beaten = clamp(TOUCH_POST_BEATEN_BASE + TOUCH_POST_COEF * edge, 0.03, Math.min(TOUCH_POST_CHANCE_MAX, 1 - lost));
+  const half = clamp(TOUCH_POST_HALF_BASE + 0.5 * TOUCH_POST_COEF * edge, 0, Math.min(TOUCH_POST_CHANCE_MAX, 1 - beaten - lost));
+  return { beaten, half, stopped: Math.max(0, 1 - lost - beaten - half) };
+}
+
+/** Dribbles after holding for `held` seconds in all. Someone who catches it settles first, unless they took it on the move. */
+export function dribblesFor({ source, via }: Pick<Ball, 'source' | 'via'>, held: number): number {
+  const settle = source === 'bring_up' || via === 'handoff' ? 0 : TOUCH_SETTLE_SECONDS;
   return Math.floor(Math.max(0, held - settle) * TOUCH_DRIBBLES_PER_SECOND);
 }

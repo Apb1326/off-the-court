@@ -37,8 +37,9 @@ const RULES = [
   'help and off-ball fields name the right side of the ball and appear only where they mean something',
   'every missed field goal has a rebound, a free-throw trip has one only if its last shot can have missed, and nothing else does',
   'a loose-ball foul follows the team rebound it gave, on the same clock, for the side that has the ball',
+  'screens name a teammate and how they were played, and the fields of the half-court plays appear only where they mean something',
 ] as const;
-type Rule = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15;
+type Rule = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16;
 
 const violations = new Map<Rule, { count: number; first: string }>();
 function check(rule: Rule, ok: boolean, detail: () => unknown): void {
@@ -54,7 +55,7 @@ const FORBIDDEN_ON_PASS: (keyof PlayByPlayEvent)[] = [
 ];
 
 /** Steps that leave the ball live, so the same engine call goes on. */
-const isStep = (e: PlayByPlayEvent) => e.outcome === 'pass' || e.outcome === 'hold' || e.outcome === 'drive';
+const isStep = (e: PlayByPlayEvent) => ['pass', 'hold', 'drive', 'screen', 'post'].includes(e.outcome);
 
 type Line = Pick<StatLine, 'points' | 'fieldGoalsMade' | 'fieldGoalsAttempted' | 'threePointersMade' | 'threePointersAttempted'
   | 'freeThrowsMade' | 'freeThrowsAttempted' | 'offensiveRebounds' | 'defensiveRebounds' | 'rebounds'
@@ -137,9 +138,15 @@ function checkStream(events: PlayByPlayEvent[], teamOf: Map<string, string>, sho
       : e.foulPlayerId === undefined || !offense(e.foulPlayerId), at);
     check(13, offense(e.primaryPlayerId) && (e.helpPlayerId === undefined || !offense(e.helpPlayerId))
       && (e.openPlayerId === undefined || (offense(e.openPlayerId) && e.helpPlayerId !== undefined))
-      && (!e.doubleTeam || e.openPlayerId !== undefined) && (!e.offBall || e.outcome === 'foul')
+      && (!e.doubleTeam || e.openPlayerId !== undefined) && (!e.offBall || e.outcome === 'foul' || (e.outcome === 'turnover' && e.turnoverType === 'offensive_foul'))
       && (e.contest !== undefined) === (e.shotZone !== undefined)
       && (e.ballLocation !== undefined || e.looseBall === true || e.description.startsWith('Intentional')), at);
+
+    const caughtOff = e.outcome === 'pass' && e.passKind === 'off_screen';
+    check(16, (e.outcome === 'screen' || caughtOff) === (e.screenerPlayerId !== undefined)
+      && (e.screenerPlayerId === undefined || (offense(e.screenerPlayerId) && e.screenerPlayerId !== e.primaryPlayerId && e.screenerPlayerId !== e.receiverPlayerId))
+      && (e.outcome !== 'screen' || e.screenCoverage !== undefined) && (e.outcome === 'screen' || e.screenCoverage === undefined || (e.passKind === 'handoff' && e.screenCoverage === 'switch'))
+      && (e.passKind === undefined || e.outcome === 'pass') && (e.playRole === undefined || (e.type === 'pick_and_roll' && !isStep(e) && e.miscPlay === undefined)), at);
 
     // Which free throw missed is not on the event: none made means the last one did, all made means it did not.
     const line = e.freeThrowsAttempted;
@@ -168,7 +175,7 @@ function checkStream(events: PlayByPlayEvent[], teamOf: Map<string, string>, sho
     }
     check(4, e.receiverPlayerId === undefined, at);
 
-    if (e.outcome === 'hold' || e.outcome === 'drive') {
+    if (isStep(e)) {
       check(4, FORBIDDEN_ON_PASS.every((key) => e[key] === undefined), at);
       return;
     }

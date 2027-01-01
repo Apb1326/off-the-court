@@ -30,7 +30,7 @@ const MAX_BACKED_OUT = 0.12; // share of won drives the handler then backs out
 const MAX_SLOT_SHARE = 0.35; // of penalty free throws; the first player in the lineup used to take nearly all
 const AB_GAMES = 60;
 const USAGE_GAMES = 60;
-const FOUL_GAMES = 120;
+const FOUL_GAMES = 160;
 const MIN_LIVE_SIXTH_FOULS = 20;
 const USAGE_MIN_RATIO = 1.25; // shots beside low-usage teammates against high-usage ones
 
@@ -55,6 +55,8 @@ const fouls = { 2: { made: 0, onMade: 0, missed: 0, onMissed: 0 }, 3: { made: 0,
 const slots = new Map<number, number>();
 let switches = 0;
 let scrambles = 0;
+let screenSwitches = 0;
+let illegalScreens = 0;
 let breakDecisions = 0;
 
 const rosters = new Map<string, Player[]>();
@@ -89,7 +91,7 @@ function checkClock(events: PlayByPlayEvent[], where: string): void {
 
     // Time: every second between two events belongs to the touch or to a pass in the air.
     if (same && e.secondsHeld !== undefined) {
-      const keeps = prev!.outcome === 'hold' || prev!.outcome === 'drive';
+      const keeps = prev!.outcome !== 'pass' && isStep(prev!);
       const thrown = e.outcome === 'pass' || e.stealCause === 'bad_pass' || e.turnoverType === 'bad_pass';
       const expected = e.secondsHeld - (keeps ? prev!.secondsHeld! : 0) + (thrown ? TOUCH_FLIGHT_SECONDS : 0);
       check('no second is skipped or counted twice', near(prev!.gameClock - e.gameClock, expected), at);
@@ -100,7 +102,7 @@ function checkClock(events: PlayByPlayEvent[], where: string): void {
       check('the shot clock follows the rules', near(prev!.gameClock - e.gameClock, Math.min(resumed, prev!.gameClock) - e.shotClock), at);
     }
 
-    if (e.outcome === 'drive' && (prev?.outcome === 'hold' || prev?.outcome === 'pass' || prev?.outcome === 'drive')) {
+    if (e.outcome === 'drive' && prev && isStep(prev)) {
       // A step in the backcourt is the one that brings it over, unless it was a pass to someone still there.
       check('a drive starts on the perimeter', prev.ballLocation !== 'paint' && !(prev.outcome === 'pass' && prev.ballLocation === 'backcourt'), at);
     }
@@ -141,7 +143,7 @@ function watch(onDecisionCap: () => void) {
   return { decisions, whistles, selections, observer };
 }
 
-const isStep = (e: PlayByPlayEvent) => e.outcome === 'pass' || e.outcome === 'hold' || e.outcome === 'drive';
+const isStep = (e: PlayByPlayEvent) => ['pass', 'hold', 'drive', 'screen', 'post'].includes(e.outcome);
 
 /** Each decision knows who guards whom; the event it led to must fit. */
 function checkDefense(events: PlayByPlayEvent[], decisions: Seen[], whistles: Set<number>, starters: string[], where: string): void {
@@ -161,7 +163,16 @@ function checkDefense(events: PlayByPlayEvent[], decisions: Seen[], whistles: Se
       const by = events[before!.eventIndex];
       const trade = / trade men$/.test(by.description);
       if (by.type === 'transition') breakDecisions++;
-      check('assignments change only when two defenders trade men', trade
+      // On a screen or a handoff the defenders of the two players in it may switch.
+      const other = by.outcome === 'screen' ? by.screenerPlayerId : by.passKind === 'handoff' ? by.receiverPlayerId : undefined;
+      const swap = by.screenCoverage === 'switch' && other !== undefined;
+      if (swap) {
+        screenSwitches++;
+        const [mine, theirs] = [before!.guarding.get(by.primaryPlayerId)!, before!.guarding.get(other)!];
+        check('a switch trades the two defenders it names', d.guarding.get(other) === mine && d.guarding.get(by.primaryPlayerId) === theirs
+          && mine !== theirs && by.description.endsWith(' switch') && [mine, theirs].every((id) => by.description.includes(nameOf.get(id)!)), at);
+      }
+      check('assignments change only when two defenders trade men', swap ? changed.every(([p]) => p === by.primaryPlayerId || p === other) : trade
         ? by.outcome === 'pass' && changed.length === 2 && changed.every(([p]) => p === by.primaryPlayerId || p === by.openPlayerId)
           && d.guarding.get(by.openPlayerId!) === before!.guarding.get(by.primaryPlayerId)
         : changed.length === 0, at);
@@ -189,6 +200,12 @@ function checkDefense(events: PlayByPlayEvent[], decisions: Seen[], whistles: Se
       // A short-handed defender covers two, so their name does not say which man was traded.
       if (scramble && new Set(men.values()).size < 5) starts.delete(e.possessionTeamId);
       else starts.set(e.possessionTeamId, { at: d.eventIndex, men });
+    }
+
+    if (e.outcome === 'turnover' && e.offBall) {
+      illegalScreens++;
+      check('an illegal screen is on a teammate of the handler, who loses the ball', e.primaryPlayerId === e.foulPlayerId && e.primaryPlayerId !== d.handlerId
+        && d.guarding.has(e.primaryPlayerId) && e.turnoverType === 'offensive_foul' && e.freeThrowsAttempted === undefined, at);
     }
 
     // Who made the play.
@@ -247,8 +264,8 @@ function checkDefense(events: PlayByPlayEvent[], decisions: Seen[], whistles: Se
 }
 
 /** What the mechanics do in lineups built to show them. */
-function checkMechanics(home: Team, away: Team, five: Player[], part: 'defense' | 'boards'): void {
-  const build = (side: string, changes: (p: Player, i: number) => Partial<Omit<Player, 'ratings' | 'tendencies'>> & { ratings?: Partial<Player['ratings']>; tendencies?: Partial<Player['tendencies']> }) =>
+function checkMechanics(home: Team, away: Team, five: Player[], part: 'defense' | 'boards' | 'plays'): void {
+  const build: Build = (side, changes) =>
     (['PG', 'SG', 'SF', 'PF', 'C'] as const).map((position, i): Player => {
       const flat = Object.fromEntries(Object.keys(five[0].ratings).map((k) => [k, 45])) as unknown as Player['ratings'];
       const base: Player = { ...five[0], id: `${side}${i}`, lastName: `${side}${i}`, position, height: 75 + 2 * i, ratings: flat };
@@ -274,8 +291,14 @@ function checkMechanics(home: Team, away: Team, five: Player[], part: 'defense' 
     return all;
   };
 
-  // The ball stays with the point guard, so the thief on them gets the strips.
-  const guardLed = build('o', (_, i) => ({ ratings: i === 0 ? { ballHandling: 70 } : { ballHandling: 10 }, tendencies: { usageRate: i === 0 ? 0.40 : 0.10, isolationFreq: i === 0 ? 0.4 : 0.02 } }));
+  if (part === 'plays') {
+    checkPlays(home, away, build, lineup, attack);
+    return;
+  }
+
+  // The ball stays with the point guard, so the thief on them gets the strips. They seldom use
+  // a screen, because a switch would put the other thief on the ball.
+  const guardLed = build('o', (_, i) => ({ ratings: i === 0 ? { ballHandling: 70 } : { ballHandling: 10 }, tendencies: { usageRate: i === 0 ? 0.40 : 0.10, isolationFreq: i === 0 ? 0.4 : 0.02, pickAndRollBallHandlerFreq: 0, handoffFreq: 0 } }));
   const strips = (thief: number) => {
     const taken = attack(guardLed, build('d', (_, i) => ({ ratings: { steal: i === thief ? 78 : 25 } }))).filter((e) => e.stealCause === 'lost_ball');
     return taken.filter((e) => e.stealPlayerId === `d${thief}`).length / taken.length;
@@ -329,6 +352,72 @@ function checkMechanics(home: Team, away: Team, five: Player[], part: 'defense' 
   check('more intensity brings steals and fouls', hard.steals > soft.steals && hard.called > soft.called, () => ({ hard, soft }));
 }
 
+type Build = (side: string, changes: (p: Player, i: number) => Partial<Omit<Player, 'ratings' | 'tendencies'>>
+  & { ratings?: Partial<Player['ratings']>; tendencies?: Partial<Player['tendencies']> }) => Player[];
+
+/** Screens, post-ups and rolls, in lineups built to show them. */
+function checkPlays(
+  home: Team, away: Team, build: Build, lineup: Parameters<typeof checkReboundMechanics>[5],
+  attack: (off: Player[], def: Player[], system?: Partial<DefensiveSystem>) => PlayByPlayEvent[],
+): void {
+  // Switching against dropping: open pull-ups behind a screen, and small defenders left on big men.
+  const running = build('o', (_, i) => ({ height: 74 + 3 * i, tendencies: i === 0 ? { usageRate: 0.35, pickAndRollBallHandlerFreq: 0.5 } : i === 4 ? { pickAndRollScreenerFreq: 0.4 } : { pickAndRollScreenerFreq: 0.02 } }));
+  const guarding = build('d', (_, i) => ({ height: 74 + 3 * i }));
+  const coverage = (scheme: DefensiveSystem['scheme']) => {
+    let pullUps = 0, open = 0, screened = 0, small = 0, seen = 0;
+    for (let seed = 1; seed <= AB_GAMES; seed++) {
+      const { decisions, observer } = watch(() => undefined);
+      const { playByPlay } = simulateGame(lineup(home, running), lineup(away, guarding, { scheme }), running, guarding, 'ab', 'ab', 'ab', seed, new Map(), observer);
+      decisions.forEach((d, i) => {
+        const before = playByPlay[d.eventIndex - 1] as PlayByPlayEvent | undefined;
+        if (before?.outcome !== 'screen' || before.screenerPlayerId !== 'o4') return;
+        const isSmall = (x: Seen) => ['d0', 'd1'].includes(x.guarding.get('o4')!);
+        if (isSmall(decisions[i - 1])) return; // already
+        seen++;
+        if (isSmall(d)) small++;
+      });
+      playByPlay.forEach((e, i) => {
+        if (e.outcome === 'screen' && e.possessionTeamId === home.id) screened++;
+        if (playByPlay[i - 1]?.outcome !== 'screen' || e.shotStyle !== 'jumper' || e.possessionTeamId !== home.id) return;
+        pullUps++;
+        if (e.contest === 'open' || e.contest === 'lightly_contested') open++;
+      });
+    }
+    return { open: open / screened, pullUps, small: small / seen };
+  };
+  const drop = coverage('man'), trade = coverage('switch_all');
+  report.push(`Loosely guarded pull-ups per screen: ${pct(drop.open)} when bigs drop, ${pct(trade.open)} when everyone switches; it puts a guard on the center ${pct(drop.small)} and ${pct(trade.small)} of the time`);
+  check('switching gives up fewer open pull-ups', trade.open < drop.open, () => ({ drop, trade }));
+  check('switching leaves small defenders on big men', trade.small > drop.small + 0.1, () => ({ drop, trade }));
+
+  // The same post player against a small, weak defender and a big, strong one.
+  const poster = build('o', (_, i) => (i === 4 ? { height: 83, ratings: { interiorScoring: 60, strength: 60 }, tendencies: { postUpFreq: 0.5, usageRate: 0.3 } } : { tendencies: { postUpFreq: 0.01 } }));
+  const posted = (height: number, rating: number) => {
+    const plays = attack(poster, build('d', () => ({ position: 'SF', height, ratings: { strength: rating, interiorDefense: rating } })));
+    let backs = 0, won = 0, points = 0, n = 0;
+    for (const e of plays) {
+      if (e.outcome === 'post' && e.primaryPlayerId === 'o4') { backs++; if (e.advantage !== 'none') won++; }
+      if (e.type === 'post_up' && e.primaryPlayerId === 'o4' && !['pass', 'hold', 'drive', 'screen', 'post'].includes(e.outcome)) { n++; points += e.points ?? 0; }
+    }
+    return { won: won / backs, points: points / n, n };
+  };
+  const mismatch = posted(76, 30), even = posted(84, 60);
+  report.push(`Posting up a small defender: ground won ${pct(mismatch.won)} of the time and ${mismatch.points.toFixed(2)} points a play, against ${pct(even.won)} and ${even.points.toFixed(2)} on a big one`);
+  check('a post-up is worth more against a smaller, weaker defender', mismatch.won > even.won + 0.1 && mismatch.points > even.points, () => ({ mismatch, even }));
+
+  // The same big rolling with shooters around, and without. Their finishing is the same, so only the looks differ.
+  const rolling = (shooting: boolean) => {
+    const five = build('o', (_, i) => (i === 4 ? { ratings: { interiorScoring: 60, outsideShooting: 10 }, tendencies: { pickAndRollScreenerFreq: 0.5, threePointRate: 0, rimRate: 0.8 } }
+      : { ratings: { outsideShooting: i > 0 ? (shooting ? 72 : 12) : 45 }, tendencies: { threePointRate: i > 0 ? (shooting ? 0.7 : 0.05) : 0.4, pickAndRollScreenerFreq: 0.01, pickAndRollBallHandlerFreq: i === 0 ? 0.5 : 0.05, usageRate: i === 0 ? 0.3 : 0.15 } }));
+    const shots = attack(five, build('d', () => ({}))).filter((e) => e.playRole === 'roll_man' && e.primaryPlayerId === 'o4' && e.shotZone && e.outcome !== 'foul');
+    const close = shots.filter((e) => e.contest === 'heavily_contested' || e.contest === 'contested').length;
+    return { n: shots.length, close: close / shots.length, made: shots.filter((e) => e.shotMade).length / shots.length, rim: shots.filter((e) => e.shotZone === 'rim').length / shots.length };
+  };
+  const spaced = rolling(true), crowded = rolling(false);
+  report.push(`A big rolling with three shooters shoots at the rim ${pct(spaced.rim)} of the time and is closely guarded ${pct(spaced.close)}; with three non-shooters ${pct(crowded.rim)} and ${pct(crowded.close)}`);
+  check('a roll gets better shots with shooters on the floor', spaced.n > 1000 && spaced.rim > crowded.rim && spaced.close < crowded.close, () => ({ spaced, crowded }));
+}
+
 /** Record the starting state of each random stream, in the order the game first uses them. */
 function streamStarts(run: (current: () => SeededRNG) => void): number[] {
   const starts: number[] = [];
@@ -351,7 +440,7 @@ function streamStarts(run: (current: () => SeededRNG) => void): number[] {
   return starts;
 }
 
-const PARTS = ['games', 'fouls', 'usage', 'defense', 'boards'] as const;
+const PARTS = ['games', 'fouls', 'usage', 'defense', 'boards', 'plays'] as const;
 type Part = (typeof PARTS)[number];
 interface PartResult { checked: [string, number][]; failures: [string, { count: number; first: string }][]; report: string[] }
 
@@ -394,7 +483,7 @@ async function runPart(part: Part): Promise<void> {
   const five = (t: Team) => t.rotation.starters.map((id) => players.find((p) => p.id === id)!);
   const offense = five(home), defense = five(away);
   if (part === 'usage') return checkUsage(home, away, offense, defense);
-  if (part === 'defense' || part === 'boards') {
+  if (part === 'defense' || part === 'boards' || part === 'plays') {
     for (const t of [home, away]) rosters.set(t.id, roster(t.id));
     return checkMechanics(home, away, offense, part);
   }
@@ -525,6 +614,8 @@ async function runPart(part: Part): Promise<void> {
   report.push(`Threes straight off a pass out of help were open ${pct(open.wide / open.n)} of the time for the player left open, ${pct(other.wide / other.n)} for others`);
   report.push(`The lineup slot with the most penalty free throws took ${pct(topSlot)} of them`);
   check('men are traded getting back', scrambles > 100, () => scrambles);
+  check('screens are switched', screenSwitches > 500, () => screenSwitches);
+  check('illegal screens are called', illegalScreens > 50, () => illegalScreens);
   check('decisions on a break were counted', breakDecisions > 1000, () => breakDecisions);
   liveBall.finish(report);
 }

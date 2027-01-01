@@ -4,7 +4,7 @@ import { SeededRNG } from '@/lib/rng';
 import { getEffectiveRating } from './fatigue';
 import {
   LOOSE_BALL_FOUL_SHARE, POINTS_BY_ZONE, REBOUND_ATHLETICISM, REBOUND_AWAY, REBOUND_BOXED_OUT, REBOUND_DEFENDER_INSIDE,
-  REBOUND_HEIGHT, REBOUND_OFFENSE_EDGE, REBOUND_SKILL, REBOUND_TEAM_SHARE, REBOUND_THREE_RATE_AWAY, TOUCH_MEAN_HEIGHT,
+  REBOUND_HEIGHT, REBOUND_INSIDE_FROM, REBOUND_OFFENSE_EDGE, REBOUND_SKILL, REBOUND_TEAM_SHARE, REBOUND_THREE_RATE_AWAY, TOUCH_MEAN_HEIGHT,
 } from './constants';
 import { pickByRoll } from './touch/matchups';
 
@@ -42,6 +42,14 @@ interface Weights {
 
 /** How near the rim an attacker usually is, 0 to 1. Nobody records it, so it follows from how often they shoot threes. */
 const usuallyInside = (p: Player) => Math.max(0, 1 - p.tendencies.threePointRate / REBOUND_THREE_RATE_AWAY);
+
+/**
+ * Whether an attacker who wins this miss has it under the basket. Short misses and
+ * blocks stay there. A long one may be run down by someone who never was.
+ */
+export function winsItInside(p: Player, kind: MissKind, spots: Spots): boolean {
+  return (kind !== 'three' && kind !== 'long') || spots.inside.has(p.id) || usuallyInside(p) >= REBOUND_INSIDE_FROM;
+}
 
 /**
  * The ten players who can win a rebound. Each has one weight, from their own

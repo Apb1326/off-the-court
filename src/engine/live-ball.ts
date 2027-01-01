@@ -2,7 +2,7 @@ import { Player } from '@/models/player';
 import { PlayByPlayEvent } from '@/models/game';
 import { resetShotClock } from './clock';
 import { GameState, PossessionResult, addReboundStat, carryPossession, winBall } from './game-state';
-import { Boards, MissKind, Spots, USUAL_SPOTS, resolveRebound } from './rebound';
+import { Boards, MissKind, Spots, USUAL_SPOTS, resolveRebound, winsItInside } from './rebound';
 import { FreeThrows } from './shot';
 
 /** Who has the ball after a miss, written on the event that missed. */
@@ -30,7 +30,7 @@ export function settleRebound(state: GameState, event: PlayByPlayEvent, boards: 
 
   // A blocked shot never reached the rim, so the shot clock keeps running.
   if (kind !== 'blocked') state.clock = resetShotClock(state.clock, false);
-  carryPossession(state, isDeadBall ? 'perimeter' : 'paint', rebounder?.id);
+  carryPossession(state, rebounder && winsItInside(rebounder, kind, spots) ? 'paint' : 'perimeter', rebounder?.id);
   return { state, switchPossession: false, isDeadBall };
 }
 

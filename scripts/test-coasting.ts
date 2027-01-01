@@ -73,7 +73,7 @@ async function main() {
     const rng = new SeededRNG(777); // identical stream per arm
     let made = 0;
     for (let i = 0; i < N; i++) {
-      const r = resolveShot(shooter, 0, defender, 0, 'short_midrange', 'isolation', rng, 0,
+      const r = resolveShot(shooter, 0, defender, 0, 'short_midrange', rng, 0,
         effort === undefined ? {} : { effortMod: effort });
       if (!r.blocked && r.made) made++;
     }
