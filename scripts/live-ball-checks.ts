@@ -5,7 +5,7 @@
  */
 import { GameDiagObserver, simulateGame } from '../src/engine';
 import { ASSIST_WINDOW_SECONDS, MAX_FOULS, TOUCH_BREAK_SECONDS } from '../src/engine/constants';
-import { MissKind, Boards, USUAL_SPOTS, resolveRebound } from '../src/engine/rebound';
+import { MissKind, Boards, USUAL_SPOTS, resolveRebound, winsItInside } from '../src/engine/rebound';
 import { SeededRNG } from '../src/lib/rng';
 import { PlayByPlayEvent } from '../src/models/game';
 import { Player } from '../src/models/player';
@@ -337,6 +337,11 @@ export function checkReboundMechanics(
     + `of teammates' misses with help, ${(100 * rate(many.left)).toFixed(1)}% when their own defender left them, ${(100 * rate(many.other)).toFixed(1)}% otherwise`);
   check('a better offensive rebounder gets more in games', many.all > few.all * 1.2, () => ({ few, many }));
   check('and more still when left alone in games', rate(many.left) > rate(many.other) * 1.1, () => many);
+
+  // A shooter runs down a long miss out on the floor, unless the play had taken them inside. A big does not.
+  const spacer = { ...plain[1], tendencies: { ...plain[1].tendencies, threePointRate: 0.7 } }, big = { ...plain[4], tendencies: { ...plain[4].tendencies, threePointRate: 0.05 } };
+  check('a long rebound is won where the player was', !winsItInside(spacer, 'three', USUAL_SPOTS) && winsItInside(big, 'three', USUAL_SPOTS)
+    && winsItInside(spacer, 'three', { inside: new Set([spacer.id]), offTheirMan: new Set() }) && winsItInside(spacer, 'rim', USUAL_SPOTS), () => [spacer.tendencies, big.tendencies]);
 
   // The odds the handler uses are the odds that decide it.
   for (const kind of ['rim', 'three', 'blocked', 'freeThrow'] as const) {

@@ -336,6 +336,9 @@ export const REBOUND_AWAY: Record<MissKind, number> = {
 // An attacker who takes this share of their shots from three is never near the
 // rim unless the play took them there. [design] 0.5-1; the pool averages 0.42.
 export const REBOUND_THREE_RATE_AWAY = 0.8;
+// An attacker this near the rim on average, 0 to 1, has a long rebound under the basket
+// rather than out on the floor. [design] 0.2-0.8; 0.5 is two shots in five from three.
+export const REBOUND_INSIDE_FROM = 0.5;
 // How far inside their man a defender stands, 0 beside them and 1 at the rim. [design] 0-0.8.
 export const REBOUND_DEFENDER_INSIDE = 0.30;
 // What boxing out leaves an attacker. One whose defender went to help is not boxed out. [design] 0.3-1.
@@ -941,7 +944,7 @@ export const TOUCH_PUTBACK_SECONDS = [0.3, 0.9] as const;
 // How much the rebounder wants to, before its worth moves it. [design] Set so that
 // about 4.7 rebounders per team-game shoot within 3 seconds, the [measured]
 // number. Sane range 1-60, on the scale of TOUCH_BASE_WEIGHT.
-export const TOUCH_PUTBACK_WEIGHT = 42;
+export const TOUCH_PUTBACK_WEIGHT = 50;
 // How much more the rebounder looks to kick it out while the defense is still
 // collapsed. [design] The aim is that about a quarter of quick second shots are
 // threes ([measured] 23%); going back up more often left 13%. Sane range 1-20.
