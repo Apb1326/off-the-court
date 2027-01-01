@@ -235,7 +235,8 @@ export class LiveBallChecks {
           }
           return;
         }
-        const putback = prev?.reboundType === 'offensive' && prev.reboundPlayerId === e.primaryPlayerId && e.shotZone !== undefined;
+        const putback = prev?.reboundType === 'offensive' && prev.reboundPlayerId === e.primaryPlayerId && e.shotZone !== undefined
+          && e.ballLocation === 'paint'; // one run down out on the floor is not put back
         const away = e.offBall === true || e.turnoverType === 'shot_clock_violation';
         const during = e.duringDrive === true || / bumping /.test(e.description);
         const posted = touch.posted || / in the post/.test(e.description);

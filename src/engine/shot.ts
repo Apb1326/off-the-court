@@ -1,5 +1,5 @@
 import { Player } from '@/models/player';
-import { ContestLevel, ShotZone, PlayType } from '@/models/game';
+import { ContestLevel, ShotZone } from '@/models/game';
 import { SeededRNG } from '@/lib/rng';
 import { getEffectiveRating } from './fatigue';
 import {
