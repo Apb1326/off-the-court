@@ -27,6 +27,7 @@ back into `docs/ROADMAP.md` (see §4.1's `[DIVERGENCE]` markers), never patched 
 | `S4_4_DEFENSE_PROMPT.md` | S4.4 — help, steals, blocks, fouls and contests by named defenders, on the `touch-engine` branch |
 | `S4_5A_REBOUNDS_TRANSITION_PROMPT.md` | S4.5a — rebounds, putbacks, live free throws and fast breaks as real actions, on the `touch-engine` branch |
 | `S4_5B_HALF_COURT_PLAYS_PROMPT.md` | S4.5b — screens, handoffs, post-ups and cuts as real actions, on the `touch-engine` branch; runs after S4.5a is reviewed |
+| `S4_6_TEAM_EFFECTS_PROMPT.md` | S4.6 — usage and passing, hunting weak defenders, getting back, and the end of periods and games, on the `touch-engine` branch |
 
 The S3 prompts are deliberately sequential. S3.a lands first; S3.b1, S3.b2, and
 S3.c1 form the pre-approved first mechanics tranche; then Checkpoint A authorizes at

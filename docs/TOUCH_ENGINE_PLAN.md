@@ -89,7 +89,7 @@ Notes for later phases:
 - **S4.5b (done):** the gate and its results are in `docs/PROJECT_STATUS.md`. `src/engine/touch/screens.ts` holds how screens, handoffs and cuts come out, and `labels.ts` the label table. `PLAY_TYPE_EFFICIENCY_MOD` is gone; its average went into `TOUCH_CONTEST_SHIFT` (1.7 points on twos, 2.4 on threes). `S4.6` can hunt a weak defender by choosing whose man screens.
 - Short-midrange shots carry a jumper or paint label (`shotStyle`). The 10-foot line that defines pull-ups and catch-and-shoot cuts through that zone; 31% of its attempts are from 10 feet or more.
 - **Openness bands, fixed before S4.4 was tuned:** open is 6+ feet, lightly contested 4–6, contested 2–4, heavily contested 0–2.
-- **S4.6:** good teams do not separate enough. In 2,610 S4.4 games (every pair of teams, three times on each home court), the top five beat the bottom five 77% of the time, by 11.3 points on average. In 2023-24 to 2025-26 it was 86% to 96%, by about 16. The cause has not been traced. Fix it through the players, never with a score-based or team-strength bonus.
+- **S4.6:** good teams now separate as they should. In 2,610 games after S4.5b (every pair of teams, three times on each home court), the top five beat the bottom five 91% of the time, by 16.3 points on average; in 2023-24 to 2025-26 it was 86% to 96%, by about 16. After S4.4 it was 77%. S4.6 has to keep it while it corrects usage, through the players and never with a score-based or team-strength bonus.
 - **S4.7:** report the same-player correlations from the baseline script. Attempts, assists and blocks should reach about 0.8.
 
 ### What is simplified so far, and who replaces it
@@ -97,12 +97,12 @@ Notes for later phases:
 | Stand-in today | Replaced by |
 |---|---|
 | Too many shots still come with under 7 seconds left (S4.4 made them as hard as real ones, which removed only part of it) | S4.7 |
-| Usage scales shooting and receiving by its raw ratio to the five on the floor, which spreads attempts too far | S4.6 |
+| Everyone compares their own shot with the same value of playing on, so good shooters take far too many and poor ones too few; `usageRate` explains only part of who ends plays | S4.6 |
 | Teams do not hold for the last shot of a period | S4.6 |
 | How far behind the defense starts on a break is a chance based on where the ball was won, not on who crashed the glass and who got back | S4.6 |
 | Shots after a rebound still peak at 5 to 7 seconds (8.1 per team-game against 6.4), because everyone brings the ball up at a pace drawn evenly from one range | S4.7 |
 | `selectDefender` is called only by two test scripts | S4.6 |
-| Every team covers screens the same way: the odds of a drop, a switch or a trap come from size and shooting, because all 30 teams have the same settings | S4.6 |
+| Every team covers screens the same way: the odds of a drop, a switch or a trap come from size and shooting, because all 30 teams have the same settings | needs a maintainer decision |
 | Who the screener is changes the coverage and the finish, but not how good the screen is: there is no rating for it | none planned |
 | Screeners get every offensive foul that is not a charge, though some real ones are push-offs | none planned |
 | Too many shots come from short midrange and too few from three: pull-ups, drives and posts share zone tables made for whole plays | S4.7 |
