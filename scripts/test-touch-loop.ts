@@ -296,8 +296,9 @@ function checkMechanics(home: Team, away: Team, five: Player[], part: 'defense' 
     return;
   }
 
-  // The ball stays with the point guard, so the thief on them gets the strips.
-  const guardLed = build('o', (_, i) => ({ ratings: i === 0 ? { ballHandling: 70 } : { ballHandling: 10 }, tendencies: { usageRate: i === 0 ? 0.40 : 0.10, isolationFreq: i === 0 ? 0.4 : 0.02 } }));
+  // The ball stays with the point guard, so the thief on them gets the strips. They seldom use
+  // a screen, because a switch would put the other thief on the ball.
+  const guardLed = build('o', (_, i) => ({ ratings: i === 0 ? { ballHandling: 70 } : { ballHandling: 10 }, tendencies: { usageRate: i === 0 ? 0.40 : 0.10, isolationFreq: i === 0 ? 0.4 : 0.02, pickAndRollBallHandlerFreq: 0, handoffFreq: 0 } }));
   const strips = (thief: number) => {
     const taken = attack(guardLed, build('d', (_, i) => ({ ratings: { steal: i === thief ? 78 : 25 } }))).filter((e) => e.stealCause === 'lost_ball');
     return taken.filter((e) => e.stealPlayerId === `d${thief}`).length / taken.length;
