@@ -85,7 +85,8 @@ Notes for later phases:
 - **S4.4 (done):** the gate and its results are in `docs/PROJECT_STATUS.md`. `contestOdds` in `src/engine/touch/openness.ts` is the only place openness is decided.
 - **Touch definition, corrected in S4.3:** a front-court touch *begins* in the front court. A player who carries the ball over half court has one touch, and it began in the back court. Counting it that way matches the NBA's own per-player numbers (correlation 0.96, against none for the old reading).
 - **S4.5 is two units**, split on 2026-12-29 so that rebounds and fast breaks are reviewed before screens go on top. The table of what counts as a play is in the S4.5a prompt and holds for both.
-- **S4.5a (done):** the gate and its results are in `docs/PROJECT_STATUS.md`. Breaks have touches now, so the 212.12 front-court target covers the whole game; the half court alone is planned at 199 touches and 171 passes per team-game. `src/engine/rebound.ts` is the only place a rebound is decided or priced, and S4.5b adds players who posted up, rolled or cut through its `Spots`. The `transition` entry removed from `PLAY_TYPE_EFFICIENCY_MOD` was worth 0.35 points of percentage on the average two and 0.26 on the average three; `putback` was never used. S4.5b counts these when it moves `TOUCH_CONTEST_SHIFT`.
+- **S4.5a (done):** the gate and its results are in `docs/PROJECT_STATUS.md`. Breaks have touches now, so the 212.12 front-court target covers the whole game; the half court alone is planned at 199 touches and 171 passes per team-game. `src/engine/rebound.ts` is the only place a rebound is decided or priced, and S4.5b adds players who posted up, rolled or cut through its `Spots`. The `transition` entry removed from `PLAY_TYPE_EFFICIENCY_MOD` was worth 0.35 points of percentage on the average two and 0.26 on the average three; `putback` was never used.
+- **S4.5b (done):** the gate and its results are in `docs/PROJECT_STATUS.md`. `src/engine/touch/screens.ts` holds how screens, handoffs and cuts come out, and `labels.ts` the label table. `PLAY_TYPE_EFFICIENCY_MOD` is gone; its average went into `TOUCH_CONTEST_SHIFT` (1.7 points on twos, 2.4 on threes). `S4.6` can hunt a weak defender by choosing whose man screens.
 - Short-midrange shots carry a jumper or paint label (`shotStyle`). The 10-foot line that defines pull-ups and catch-and-shoot cuts through that zone; 31% of its attempts are from 10 feet or more.
 - **Openness bands, fixed before S4.4 was tuned:** open is 6+ feet, lightly contested 4–6, contested 2–4, heavily contested 0–2.
 - **S4.6:** good teams do not separate enough. In 2,610 S4.4 games (every pair of teams, three times on each home court), the top five beat the bottom five 77% of the time, by 11.3 points on average. In 2023-24 to 2025-26 it was 86% to 96%, by about 16. The cause has not been traced. Fix it through the players, never with a score-based or team-strength bonus.
@@ -96,18 +97,16 @@ Notes for later phases:
 | Stand-in today | Replaced by |
 |---|---|
 | Too many shots still come with under 7 seconds left (S4.4 made them as hard as real ones, which removed only part of it) | S4.7 |
-| The set label only nudges the primary player's first decision; a post-up or cut starts with a catch in the paint | S4.5b |
-| A teammate can catch in the paint behind a beaten defender (`TOUCH_PAINT_CATCH_MULT`) in place of real cuts and rolls | S4.5b |
 | Usage scales shooting and receiving by its raw ratio to the five on the floor, which spreads attempts too far | S4.6 |
 | Teams do not hold for the last shot of a period | S4.6 |
-| Charges stand in for illegal screens too, so drivers commit more offensive fouls than real ones do | S4.5b |
-| A catch in the paint draws help on the same terms as a drive, in place of post-ups and rolls | S4.5b |
-| Every rebounder starts in the paint, so a guard who runs down a long miss can still tip it in | S4.5b |
-| `type` is still the set, except on the plays that end a possession that began as a break and on putbacks; the label table covers the rest once there are screens, handoffs, post-ups and cuts | S4.5b |
 | How far behind the defense starts on a break is a chance based on where the ball was won, not on who crashed the glass and who got back | S4.6 |
 | Shots after a rebound still peak at 5 to 7 seconds (8.1 per team-game against 6.4), because everyone brings the ball up at a pace drawn evenly from one range | S4.7 |
 | `selectDefender` is called only by two test scripts | S4.6 |
-| Defenders trade men only after help or while getting back on a break; nothing makes an offense seek a switch, and no team switches more than another by choice | S4.5b (screens), S4.6 (hunting) |
+| Every team covers screens the same way: the odds of a drop, a switch or a trap come from size and shooting, because all 30 teams have the same settings | S4.6 |
+| Who the screener is changes the coverage and the finish, but not how good the screen is: there is no rating for it | none planned |
+| Screeners get every offensive foul that is not a charge, though some real ones are push-offs | none planned |
+| Too many shots come from short midrange and too few from three: pull-ups, drives and posts share zone tables made for whole plays | S4.7 |
+| Defenders trade men after help, on screens and handoffs, and getting back on a break, but nothing makes an offense seek a switch | S4.6 |
 
 **Assist rule.** Credit the last passer when the shooter releases within **2.5 seconds** of the catch, with no separate dribble limit. In the 2015-16 data, on makes where a pass to the shooter was detected, this leaves out 6.6% of assisted makes and includes 11.4% of unassisted ones, and the two errors cancel (63.7% credited against 63.8%). About one credit in ten goes to a wrong passer or an unassisted make. That balance is not proven for makes with no detected pass, so the existing assist target judges the total. Do not retune the cutoff to hit it.
 
